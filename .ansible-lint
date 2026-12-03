@@ -1,0 +1,13 @@
+---
+profile: production
+
+strict: true
+
+exclude_paths:
+  - .git/
+  - .github/
+  - .venv/
+  - services/
+  - scripts/
+  - docs/
+  - dist/
