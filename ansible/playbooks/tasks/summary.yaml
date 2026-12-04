@@ -1,0 +1,8 @@
+---
+- name: Display infrastructure configuration
+  ansible.builtin.debug:
+    msg:
+      hostname: "{{ system_hostname }}"
+      timezone: "{{ system_timezone }}"
+      storage: "{{ storage_mount_point }}"
+      docker_data_root: "{{ docker_data_root }}"

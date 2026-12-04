@@ -1,0 +1,15 @@
+---
+- name: Gather system facts
+  ansible.builtin.setup:
+  become: false
+
+- name: Validate operating system
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['distribution'] == 'Ubuntu'
+      - ansible_facts['distribution_version'] == '24.04'
+      - ansible_facts['architecture'] == 'aarch64'
+    fail_msg: >-
+      Home Pi Infra requires Ubuntu 24.04 LTS ARM64.
+    success_msg: System requirements satisfied.
+  become: false

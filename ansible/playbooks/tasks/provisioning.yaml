@@ -1,0 +1,46 @@
+---
+- name: Provision base system
+  ansible.builtin.import_role:
+    name: base
+  tags:
+    - base
+
+- name: Provision persistent storage
+  ansible.builtin.import_role:
+    name: storage
+  tags:
+    - storage
+
+- name: Provision host security
+  ansible.builtin.import_role:
+    name: security
+  when: security_enabled | bool
+  tags:
+    - security
+
+- name: Provision Docker Engine
+  ansible.builtin.import_role:
+    name: docker
+  tags:
+    - docker
+
+- name: Provision Tailscale
+  ansible.builtin.import_role:
+    name: tailscale
+  when: tailscale_enabled | bool
+  tags:
+    - tailscale
+
+- name: Provision Samba
+  ansible.builtin.import_role:
+    name: samba
+  when: samba_enabled | bool
+  tags:
+    - samba
+
+- name: Provision Cockpit
+  ansible.builtin.import_role:
+    name: cockpit
+  when: cockpit_enabled | bool
+  tags:
+    - cockpit

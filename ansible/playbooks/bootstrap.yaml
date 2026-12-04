@@ -8,63 +8,14 @@
     - ../../config/defaults.yaml
 
   pre_tasks:
-    - name: Gather system facts
-      ansible.builtin.setup:
-      become: false
+    - name: Run infrastructure preflight checks
+      ansible.builtin.import_tasks: tasks/preflight.yaml
       tags:
         - always
-
-    - name: Validate operating system
-      ansible.builtin.assert:
-        that:
-          - ansible_facts['distribution'] == 'Ubuntu'
-          - ansible_facts['distribution_version'] == '24.04'
-          - ansible_facts['architecture'] == 'aarch64'
-        fail_msg: >-
-          Home Pi Infra requires Ubuntu 24.04 LTS ARM64.
-        success_msg: System requirements satisfied.
-      become: false
-      tags:
-        - always
-
-  roles:
-    - role: base
-      tags:
-        - base
-
-    - role: storage
-      tags:
-        - storage
-
-    - role: security
-      when: security_enabled | bool
-      tags:
-        - security
-
-    - role: docker
-      tags:
-        - docker
-
-    - role: tailscale
-      when: tailscale_enabled | bool
-      tags:
-        - tailscale
-
-    - role: samba
-      when: samba_enabled | bool
-      tags:
-        - samba
-
-    - role: cockpit
-      when: cockpit_enabled | bool
-      tags:
-        - cockpit
 
   tasks:
-    - name: Display infrastructure configuration
-      ansible.builtin.debug:
-        msg:
-          hostname: "{{ system_hostname }}"
-          timezone: "{{ system_timezone }}"
-          storage: "{{ storage_mount_point }}"
-          docker_data_root: "{{ docker_data_root }}"
+    - name: Provision home infrastructure
+      ansible.builtin.import_tasks: tasks/provisioning.yaml
+
+    - name: Display infrastructure summary
+      ansible.builtin.import_tasks: tasks/summary.yaml
