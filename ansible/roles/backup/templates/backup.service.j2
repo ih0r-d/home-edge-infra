@@ -1,0 +1,37 @@
+# Managed by Home Pi Infra
+
+[Unit]
+Description=Home Pi Infra Backup
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor={{ storage_mount_point }}
+AssertPathIsMountPoint={{ storage_mount_point }}
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+
+EnvironmentFile={{ backup_environment_path }}
+
+ExecStartPre=/usr/bin/findmnt --mountpoint {{ storage_mount_point }} --source UUID={{ storage_device_uuid }} --noheadings
+ExecStartPre=/usr/bin/test -s {{ backup_password_path }}
+
+ExecStart={{ backup_script_path }} backup
+
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+
+ReadWritePaths={{ backup_cache_directory }}
+{% if backup_repository.startswith('/') %}
+ReadWritePaths={{ backup_repository }}
+{% endif %}
+
+TimeoutStartSec=infinity

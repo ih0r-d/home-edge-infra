@@ -1,0 +1,13 @@
+# Managed by Home Pi Infra
+
+[Unit]
+Description=Home Pi Infra Backup Schedule
+
+[Timer]
+OnCalendar={{ backup_schedule }}
+Persistent=true
+RandomizedDelaySec={{ backup_randomized_delay }}
+Unit={{ backup_service_name }}
+
+[Install]
+WantedBy=timers.target

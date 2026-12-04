@@ -1,0 +1,36 @@
+---
+- name: Inspect backup repository password
+  ansible.builtin.stat:
+    path: "{{ backup_password_path }}"
+    follow: false
+  register: backup_password_file
+
+- name: Validate backup repository credentials
+  ansible.builtin.assert:
+    that:
+      - backup_password_file.stat.exists
+      - backup_password_file.stat.isreg | default(false)
+      - backup_password_file.stat.size | default(0) > 0
+      - backup_password_file.stat.mode | default('') == '0600'
+      - backup_password_file.stat.uid | default(-1) == 0
+    fail_msg: Backup repository password is missing or insecure.
+  when: backup_timer_enabled | bool
+
+- name: Apply pending backup configuration
+  ansible.builtin.meta: flush_handlers
+
+- name: Configure backup timer state
+  ansible.builtin.systemd_service:
+    name: "{{ backup_timer_name }}"
+    enabled: "{{ backup_timer_enabled | bool }}"
+    state: "{{ 'started' if backup_timer_enabled else 'stopped' }}"
+
+- name: Display backup configuration
+  ansible.builtin.debug:
+    msg:
+      schedule: "{{ backup_schedule }}"
+      timer_enabled: "{{ backup_timer_enabled | bool }}"
+      sources: "{{ backup_sources }}"
+      retention_daily: "{{ backup_retention_daily }}"
+      retention_weekly: "{{ backup_retention_weekly }}"
+      retention_monthly: "{{ backup_retention_monthly }}"

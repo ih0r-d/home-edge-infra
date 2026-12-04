@@ -1,0 +1,49 @@
+---
+- name: Create backup configuration directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  loop:
+    - "{{ backup_config_directory }}"
+    - "{{ backup_cache_directory }}"
+
+- name: Configure backup environment
+  ansible.builtin.template:
+    src: backup.env.j2
+    dest: "{{ backup_environment_path }}"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+- name: Install backup executable
+  ansible.builtin.template:
+    src: backup.sh.j2
+    dest: "{{ backup_script_path }}"
+    owner: root
+    group: root
+    mode: "0750"
+    validate: /usr/bin/bash -n %s
+
+- name: Configure backup systemd service
+  ansible.builtin.template:
+    src: backup.service.j2
+    dest: "/etc/systemd/system/{{ backup_service_name }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload backup systemd configuration
+
+- name: Configure backup systemd timer
+  ansible.builtin.template:
+    src: backup.timer.j2
+    dest: "/etc/systemd/system/{{ backup_timer_name }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - Reload backup systemd configuration
+    - Restart backup timer

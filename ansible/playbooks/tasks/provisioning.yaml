@@ -44,3 +44,10 @@
   when: cockpit_enabled | bool
   tags:
     - cockpit
+
+- name: Provision Restic backup
+  ansible.builtin.import_role:
+    name: backup
+  when: backup_enabled | bool
+  tags:
+    - backup

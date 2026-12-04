@@ -1,0 +1,29 @@
+---
+backup_apt_cache_valid_time: 3600
+
+backup_packages:
+  - restic
+
+backup_config_directory: "{{ infra_config_dir }}/backup"
+
+backup_environment_path: "{{ backup_config_directory }}/backup.env"
+
+backup_password_path: "{{ backup_config_directory }}/repository.password"
+
+backup_script_path: /usr/local/sbin/home-pi-backup
+
+backup_service_name: home-pi-backup.service
+backup_timer_name: home-pi-backup.timer
+
+backup_cache_directory: /var/cache/home-pi-backup
+
+backup_compression: auto
+
+backup_randomized_delay: 300
+
+backup_excludes:
+  - "*.tmp"
+  - "*.swp"
+  - "*.sock"
+  - "__pycache__"
+  - ".cache"

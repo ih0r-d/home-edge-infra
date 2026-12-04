@@ -1,0 +1,10 @@
+---
+- name: Reload backup systemd configuration
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Restart backup timer
+  ansible.builtin.systemd_service:
+    name: "{{ backup_timer_name }}"
+    state: restarted
+  when: backup_timer_enabled | bool

@@ -1,0 +1,53 @@
+---
+- name: Validate backup repository configuration
+  ansible.builtin.assert:
+    that:
+      - backup_repository | length > 0
+      - "'\n' not in backup_repository"
+      - "'\r' not in backup_repository"
+      - backup_sources is sequence
+      - backup_sources is not string
+      - backup_sources | length > 0
+      - storage_device_uuid | length > 0
+    fail_msg: Backup repository or source configuration is invalid.
+
+- name: Validate backup retention policy
+  ansible.builtin.assert:
+    that:
+      - backup_retention_daily is integer
+      - backup_retention_weekly is integer
+      - backup_retention_monthly is integer
+      - backup_retention_daily > 0
+      - backup_retention_weekly > 0
+      - backup_retention_monthly > 0
+    fail_msg: Backup retention policy is invalid.
+
+- name: Validate backup schedule
+  ansible.builtin.command:
+    argv:
+      - systemd-analyze
+      - calendar
+      - "{{ backup_schedule }}"
+  changed_when: false
+  check_mode: false
+
+- name: Inspect mounted storage filesystem
+  ansible.builtin.command:
+    argv:
+      - findmnt
+      - --mountpoint
+      - "{{ storage_mount_point }}"
+      - --noheadings
+      - --output
+      - UUID
+  register: backup_storage_mount
+  changed_when: false
+  failed_when: backup_storage_mount.rc not in [0, 1]
+  check_mode: false
+
+- name: Validate backup storage mount
+  ansible.builtin.assert:
+    that:
+      - backup_storage_mount.rc == 0
+      - backup_storage_mount.stdout | trim == storage_device_uuid
+    fail_msg: Backup requires the configured SSD to be mounted.

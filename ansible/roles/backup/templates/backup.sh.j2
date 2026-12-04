@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+
+# Managed by Home Pi Infra
+
+set -euo pipefail
+
+umask 077
+
+readonly RESTIC_BIN="/usr/bin/restic"
+
+readonly -a SOURCES=(
+{% for source in backup_sources %}
+    {{ source | quote }}
+{% endfor %}
+)
+
+readonly -a EXCLUDES=(
+{% for pattern in backup_excludes %}
+    --exclude {{ pattern | quote }}
+{% endfor %}
+    --exclude {{ backup_password_path | quote }}
+)
+
+case "${1:-backup}" in
+    init)
+        exec "$RESTIC_BIN" init
+        ;;
+
+    backup)
+        exec "$RESTIC_BIN" backup \
+            --compression {{ backup_compression | quote }} \
+            --tag home-pi-infra \
+            "${EXCLUDES[@]}" \
+            "${SOURCES[@]}"
+        ;;
+
+    snapshots)
+        exec "$RESTIC_BIN" snapshots
+        ;;
+
+    check)
+        exec "$RESTIC_BIN" check
+        ;;
+
+    retention)
+        exec "$RESTIC_BIN" forget \
+            --keep-daily {{ backup_retention_daily }} \
+            --keep-weekly {{ backup_retention_weekly }} \
+            --keep-monthly {{ backup_retention_monthly }} \
+            --tag home-pi-infra \
+            --dry-run
+        ;;
+
+    *)
+        printf 'Unsupported backup operation: %s\n' "$1" >&2
+        exit 1
+        ;;
+esac

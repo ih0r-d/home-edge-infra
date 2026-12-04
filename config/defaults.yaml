@@ -52,6 +52,17 @@ go2rtc_enabled: false
 
 # Backup
 backup_enabled: false
+backup_repository: ""
+backup_schedule: "*-*-* 03:00:00"
+backup_timer_enabled: false
+backup_retention_daily: 7
+backup_retention_weekly: 4
+backup_retention_monthly: 6
+backup_sources:
+  - "{{ infra_config_dir }}"
+  - "{{ storage_services_dir }}"
+  - "{{ storage_shared_dir }}"
+  - "{{ storage_apps_dir }}"
 
 # Security
 security_enabled: true

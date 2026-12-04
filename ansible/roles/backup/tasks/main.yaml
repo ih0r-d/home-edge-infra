@@ -1,0 +1,12 @@
+---
+- name: Validate backup configuration
+  ansible.builtin.import_tasks: validate.yaml
+
+- name: Install backup packages
+  ansible.builtin.import_tasks: packages.yaml
+
+- name: Configure backup infrastructure
+  ansible.builtin.import_tasks: configure.yaml
+
+- name: Manage backup scheduling
+  ansible.builtin.import_tasks: service.yaml
