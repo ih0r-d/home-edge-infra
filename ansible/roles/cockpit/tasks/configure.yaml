@@ -1,0 +1,37 @@
+---
+- name: Create Cockpit configuration directory
+  ansible.builtin.file:
+    path: "{{ cockpit_config_directory }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Configure Cockpit web server
+  ansible.builtin.template:
+    src: cockpit.conf.j2
+    dest: "{{ cockpit_config_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+  notify: Restart Cockpit socket
+
+- name: Create Cockpit socket override directory
+  ansible.builtin.file:
+    path: "{{ cockpit_socket_override_directory }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Configure Cockpit listening port
+  ansible.builtin.template:
+    src: listen.conf.j2
+    dest: "{{ cockpit_socket_override_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - Reload Cockpit systemd configuration
+    - Restart Cockpit socket

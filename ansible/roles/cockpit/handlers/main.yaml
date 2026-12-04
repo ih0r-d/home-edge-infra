@@ -1,0 +1,9 @@
+---
+- name: Reload Cockpit systemd configuration
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Restart Cockpit socket
+  ansible.builtin.systemd_service:
+    name: "{{ cockpit_socket_name }}"
+    state: restarted

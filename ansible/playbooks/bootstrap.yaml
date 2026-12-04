@@ -55,6 +55,11 @@
       tags:
         - samba
 
+    - role: cockpit
+      when: cockpit_enabled | bool
+      tags:
+        - cockpit
+
   tasks:
     - name: Display infrastructure configuration
       ansible.builtin.debug:

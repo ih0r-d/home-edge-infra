@@ -1,0 +1,19 @@
+---
+- name: Validate Cockpit port configuration
+  ansible.builtin.assert:
+    that:
+      - cockpit_port is integer
+      - cockpit_port >= 1024
+      - cockpit_port <= 65535
+      - cockpit_port not in [1883, 445, 8123, 1984, 8554, 8555]
+      - cockpit_port != security_ssh_port
+    fail_msg: Cockpit port is invalid or reserved by another service.
+
+- name: Validate Cockpit session configuration
+  ansible.builtin.assert:
+    that:
+      - cockpit_idle_timeout is integer
+      - cockpit_idle_timeout > 0
+      - cockpit_allowed_networks is sequence
+      - cockpit_allowed_networks is not string
+    fail_msg: Cockpit session configuration is invalid.

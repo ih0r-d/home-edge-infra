@@ -41,6 +41,9 @@ samba_share_path: "{{ storage_shared_dir }}"
 samba_allowed_networks: []
 
 cockpit_enabled: true
+cockpit_port: 9090
+cockpit_allowed_networks: []
+cockpit_idle_timeout: 30
 
 homeassistant_enabled: true
 mosquitto_enabled: true

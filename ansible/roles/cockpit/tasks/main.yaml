@@ -1,0 +1,18 @@
+---
+- name: Validate Cockpit configuration
+  ansible.builtin.import_tasks: validate.yaml
+
+- name: Install Cockpit packages
+  ansible.builtin.import_tasks: packages.yaml
+
+- name: Configure Cockpit server
+  ansible.builtin.import_tasks: configure.yaml
+
+- name: Configure Cockpit firewall
+  ansible.builtin.import_tasks: firewall.yaml
+  when:
+    - security_enabled | bool
+    - security_firewall_enabled | bool
+
+- name: Manage Cockpit service
+  ansible.builtin.import_tasks: service.yaml

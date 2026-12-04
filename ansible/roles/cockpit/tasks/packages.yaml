@@ -1,0 +1,9 @@
+---
+- name: Install Cockpit packages
+  ansible.builtin.apt:
+    name: "{{ cockpit_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: "{{ cockpit_apt_cache_valid_time }}"
+    install_recommends: false
+    policy_rc_d: 101

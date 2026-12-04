@@ -1,0 +1,38 @@
+---
+- name: Apply pending Cockpit configuration
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start Cockpit socket
+  ansible.builtin.systemd_service:
+    name: "{{ cockpit_socket_name }}"
+    enabled: true
+    state: started
+
+- name: Verify Cockpit socket status
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - is-active
+      - "{{ cockpit_socket_name }}"
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Verify Cockpit HTTPS endpoint
+  ansible.builtin.uri:
+    url: "https://127.0.0.1:{{ cockpit_port }}/ping"
+    method: GET
+    validate_certs: false
+    status_code: 200
+    timeout: 10
+  register: cockpit_health
+  until: cockpit_health.status | default(0) == 200
+  retries: 5
+  delay: 2
+  when: not ansible_check_mode
+
+- name: Display Cockpit connection information
+  ansible.builtin.debug:
+    msg:
+      url: "https://{{ system_hostname }}:{{ cockpit_port }}"
+      authentication: Ubuntu system user
+      service: "{{ cockpit_socket_name }}"
