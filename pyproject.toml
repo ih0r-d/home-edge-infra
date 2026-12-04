@@ -1,0 +1,23 @@
+[project]
+name = "home-pi-infra"
+version = "0.1.0"
+description = "Declarative Raspberry Pi home infrastructure"
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+
+dependencies = [
+  "ansible-core",
+]
+
+[dependency-groups]
+dev = [
+  "ansible-lint",
+  "yamllint",
+]
+
+[tool.uv]
+constraint-dependencies = [
+  # Temporary workaround for Ansible DSA deprecation.
+  # https://github.com/ansible/ansible/issues/88014
+  "cryptography<51",
+]
