@@ -1,6 +1,15 @@
 ---
 extends: default
 
+
+ignore: |
+  .git/
+  .venv/
+  .ansible/
+  .cache/
+  dist/
+  build/
+
 rules:
   document-start: disable
 
