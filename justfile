@@ -1,3 +1,4 @@
+
 set quiet
 set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
 
@@ -9,6 +10,7 @@ import 'just/storage.just'
 import 'just/administration.just'
 import 'just/backup.just'
 import 'just/services.just'
+import 'just/mqtt.just'
 
 ansible_dir := justfile_directory() / "ansible"
 services_dir := justfile_directory() / "services"

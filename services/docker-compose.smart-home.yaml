@@ -12,4 +12,61 @@ x-service-defaults: &service-defaults
   environment:
     TZ: "${TZ:-Europe/Kyiv}"
 
-services: {}
+services:
+  mosquitto:
+    <<: *service-defaults
+
+    image: "eclipse-mosquitto:${MOSQUITTO_VERSION:-2.0.22}"
+
+    user: "1883:1883"
+
+    ports:
+      - "127.0.0.1:1883:1883"
+
+    networks:
+      - smart-home
+
+    volumes:
+      - type: bind
+        source: "${STORAGE_SERVICES_DIR:-/srv/services}/mosquitto/config"
+        target: /mosquitto/config
+        read_only: true
+        bind:
+          create_host_path: false
+
+      - type: bind
+        source: "${STORAGE_SERVICES_DIR:-/srv/services}/mosquitto/data"
+        target: /mosquitto/data
+        bind:
+          create_host_path: false
+
+    secrets:
+      - mqtt_healthcheck_password
+
+    healthcheck:
+      test: >-
+        mosquitto_sub
+        -h 127.0.0.1
+        -p 1883
+        -u healthcheck
+        -P "$$(cat /run/secrets/mqtt_healthcheck_password)"
+        -t '$$SYS/broker/version'
+        -C 1
+        -W 10
+        >/dev/null 2>&1
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 45s
+
+    security_opt:
+      - no-new-privileges:true
+
+    cap_drop:
+      - ALL
+
+    stop_grace_period: 30s
+
+secrets:
+  mqtt_healthcheck_password:
+    file: "${INFRA_SECRETS_DIR:-/etc/home-pi-infra/secrets}/mqtt-healthcheck.password"
