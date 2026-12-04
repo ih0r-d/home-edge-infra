@@ -1,0 +1,12 @@
+---
+tailscale_repository_url: https://pkgs.tailscale.com/stable/ubuntu
+
+tailscale_keyring_directory: /etc/apt/keyrings
+tailscale_keyring_path: "{{ tailscale_keyring_directory }}/tailscale.gpg"
+
+tailscale_apt_cache_valid_time: 3600
+
+tailscale_packages:
+  - tailscale
+
+tailscale_service_name: tailscaled.service

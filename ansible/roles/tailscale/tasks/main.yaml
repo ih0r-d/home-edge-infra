@@ -1,0 +1,9 @@
+---
+- name: Configure Tailscale repository
+  ansible.builtin.import_tasks: repository.yaml
+
+- name: Install Tailscale packages
+  ansible.builtin.import_tasks: packages.yaml
+
+- name: Manage Tailscale service
+  ansible.builtin.import_tasks: service.yaml

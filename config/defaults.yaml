@@ -30,6 +30,7 @@ docker_log_driver: json-file
 
 # Services
 tailscale_enabled: true
+tailscale_hostname: "{{ system_hostname }}"
 samba_enabled: true
 cockpit_enabled: true
 
