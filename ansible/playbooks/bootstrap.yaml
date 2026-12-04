@@ -1,0 +1,28 @@
+---
+- name: Bootstrap home infrastructure
+  hosts: home_pi
+  become: true
+  gather_facts: true
+
+  vars_files:
+    - ../../config/defaults.yaml
+
+  pre_tasks:
+    - name: Validate operating system
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['distribution'] == 'Ubuntu'
+          - ansible_facts['distribution_version'] == '24.04'
+          - ansible_facts['architecture'] == 'aarch64'
+        fail_msg: >-
+          Home Pi Infra requires Ubuntu 24.04 LTS ARM64.
+        success_msg: System requirements satisfied.
+
+  tasks:
+    - name: Display infrastructure configuration
+      ansible.builtin.debug:
+        msg:
+          hostname: "{{ system_hostname }}"
+          timezone: "{{ system_timezone }}"
+          storage: "{{ storage_mount_point }}"
+          docker_data_root: "{{ docker_data_root }}"

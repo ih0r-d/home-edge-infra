@@ -1,0 +1,39 @@
+---
+# System
+system_hostname: home-pi
+system_timezone: Europe/Kyiv
+system_locale: en_US.UTF-8
+
+# Infrastructure
+infra_name: home-pi-infra
+infra_install_dir: /opt/home-pi-infra
+infra_config_dir: /etc/home-pi-infra
+
+# Storage
+storage_mount_point: /srv
+storage_filesystem: ext4
+
+# Data directories
+storage_services_dir: /srv/services
+storage_shared_dir: /srv/storage
+storage_apps_dir: /srv/apps
+storage_backups_dir: /srv/backups
+
+# Docker
+docker_data_root: /srv/docker
+docker_project_name: home-pi-infra
+docker_log_max_size: 10m
+docker_log_max_files: 3
+
+# Services
+tailscale_enabled: true
+samba_enabled: true
+cockpit_enabled: true
+
+homeassistant_enabled: true
+mosquitto_enabled: true
+zigbee2mqtt_enabled: false
+go2rtc_enabled: false
+
+# Backup
+backup_enabled: false
