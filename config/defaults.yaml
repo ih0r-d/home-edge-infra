@@ -12,6 +12,7 @@ infra_config_dir: /etc/home-pi-infra
 # Storage
 storage_mount_point: /srv
 storage_filesystem: ext4
+storage_device_uuid: ""
 
 # Data directories
 storage_services_dir: /srv/services

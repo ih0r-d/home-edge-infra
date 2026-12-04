@@ -1,0 +1,60 @@
+---
+- name: Validate storage device UUID
+  ansible.builtin.assert:
+    that:
+      - storage_device_uuid | length > 0
+      - storage_device_uuid is match('^[a-fA-F0-9-]+$')
+    fail_msg: Storage device UUID must be configured.
+
+- name: Inspect storage device
+  ansible.builtin.stat:
+    path: "/dev/disk/by-uuid/{{ storage_device_uuid }}"
+    follow: true
+  register: storage_device_stat
+
+- name: Validate storage device
+  ansible.builtin.assert:
+    that:
+      - storage_device_stat.stat.exists
+      - storage_device_stat.stat.isblk | default(false)
+    fail_msg: Configured storage block device was not found.
+
+- name: Detect storage filesystem
+  ansible.builtin.command:
+    argv:
+      - blkid
+      - -s
+      - TYPE
+      - -o
+      - value
+      - "/dev/disk/by-uuid/{{ storage_device_uuid }}"
+  register: storage_detected_filesystem
+  changed_when: false
+  check_mode: false
+
+- name: Validate storage filesystem
+  ansible.builtin.assert:
+    that:
+      - storage_detected_filesystem.stdout == storage_filesystem
+    fail_msg: Storage filesystem does not match configuration.
+
+- name: Inspect existing mount
+  ansible.builtin.command:
+    argv:
+      - findmnt
+      - --mountpoint
+      - "{{ storage_mount_point }}"
+      - --noheadings
+      - --output
+      - UUID
+  register: storage_existing_mount
+  changed_when: false
+  failed_when: storage_existing_mount.rc not in [0, 1]
+  check_mode: false
+
+- name: Validate existing mount
+  ansible.builtin.assert:
+    that:
+      - storage_existing_mount.rc == 1 or
+        storage_existing_mount.stdout | trim == storage_device_uuid
+    fail_msg: Storage mount point is occupied by another filesystem.

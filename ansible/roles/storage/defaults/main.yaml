@@ -1,0 +1,15 @@
+---
+storage_mount_options: defaults,noatime
+storage_mount_dump: "0"
+storage_mount_passno: "2"
+
+storage_directory_owner: root
+storage_directory_group: root
+storage_directory_mode: "0755"
+
+storage_directories:
+  - "{{ docker_data_root }}"
+  - "{{ storage_services_dir }}"
+  - "{{ storage_shared_dir }}"
+  - "{{ storage_apps_dir }}"
+  - "{{ storage_backups_dir }}"

@@ -1,0 +1,9 @@
+---
+- name: Validate storage configuration
+  ansible.builtin.import_tasks: validate.yaml
+
+- name: Configure storage mount
+  ansible.builtin.import_tasks: mount.yaml
+
+- name: Configure storage directories
+  ansible.builtin.import_tasks: directories.yaml

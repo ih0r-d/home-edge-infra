@@ -1,0 +1,56 @@
+---
+- name: Create storage mount point
+  ansible.builtin.file:
+    path: "{{ storage_mount_point }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Inspect unmounted storage directory
+  ansible.builtin.find:
+    paths:
+      - "{{ storage_mount_point }}"
+    recurse: false
+    hidden: true
+    file_type: any
+  register: storage_mount_contents
+  when: storage_existing_mount.rc == 1
+
+- name: Ensure unmounted storage directory is empty
+  ansible.builtin.assert:
+    that:
+      - storage_mount_contents.matched == 0
+    fail_msg: Storage mount directory contains existing data.
+  when: storage_existing_mount.rc == 1
+
+- name: Mount storage filesystem
+  ansible.posix.mount:
+    path: "{{ storage_mount_point }}"
+    src: "UUID={{ storage_device_uuid }}"
+    fstype: "{{ storage_filesystem }}"
+    opts: "{{ storage_mount_options }}"
+    dump: "{{ storage_mount_dump }}"
+    passno: "{{ storage_mount_passno }}"
+    state: mounted
+
+- name: Verify mounted storage UUID
+  ansible.builtin.command:
+    argv:
+      - findmnt
+      - --mountpoint
+      - "{{ storage_mount_point }}"
+      - --noheadings
+      - --output
+      - UUID
+  register: storage_mounted_uuid
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+
+- name: Confirm storage mount
+  ansible.builtin.assert:
+    that:
+      - storage_mounted_uuid.stdout | trim == storage_device_uuid
+    fail_msg: Storage filesystem was not mounted correctly.
+  when: not ansible_check_mode

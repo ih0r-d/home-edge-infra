@@ -1,0 +1,10 @@
+---
+- name: Create infrastructure storage directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ storage_directory_owner }}"
+    group: "{{ storage_directory_group }}"
+    mode: "{{ storage_directory_mode }}"
+  loop: "{{ storage_directories }}"
+  when: not ansible_check_mode

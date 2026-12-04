@@ -31,6 +31,9 @@
     - role: base
       tags:
         - base
+    - role: storage
+      tags:
+        - storage
 
   tasks:
     - name: Display infrastructure configuration
