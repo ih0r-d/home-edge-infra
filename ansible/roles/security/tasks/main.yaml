@@ -1,0 +1,13 @@
+---
+- name: Install security packages
+  ansible.builtin.import_tasks: packages.yaml
+
+- name: Configure SSH security
+  ansible.builtin.import_tasks: ssh.yaml
+
+- name: Configure host firewall
+  ansible.builtin.import_tasks: firewall.yaml
+  when: security_firewall_enabled | bool
+
+- name: Configure automatic security updates
+  ansible.builtin.import_tasks: updates.yaml

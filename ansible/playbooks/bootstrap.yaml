@@ -31,9 +31,16 @@
     - role: base
       tags:
         - base
+
     - role: storage
       tags:
         - storage
+
+    - role: security
+      when: security_enabled | bool
+      tags:
+        - security
+
     - role: docker
       tags:
         - docker

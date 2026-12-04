@@ -1,0 +1,5 @@
+// Managed by Home Pi Infra
+
+Unattended-Upgrade::Automatic-Reboot "{{ 'true' if security_updates_automatic_reboot else 'false' }}";
+
+Unattended-Upgrade::Remove-Unused-Dependencies "{{ 'true' if security_updates_remove_unused_dependencies else 'false' }}";

@@ -1,0 +1,25 @@
+---
+- name: Configure default incoming firewall policy
+  community.general.ufw:
+    direction: incoming
+    policy: "{{ security_firewall_default_incoming }}"
+
+- name: Configure default outgoing firewall policy
+  community.general.ufw:
+    direction: outgoing
+    policy: "{{ security_firewall_default_outgoing }}"
+
+- name: Allow rate-limited SSH connections
+  community.general.ufw:
+    rule: limit
+    port: "{{ security_ssh_port | string }}"
+    proto: tcp
+    comment: Home Pi Infra SSH
+
+- name: Configure firewall logging
+  community.general.ufw:
+    logging: "{{ security_firewall_logging }}"
+
+- name: Enable host firewall
+  community.general.ufw:
+    state: enabled

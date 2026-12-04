@@ -1,0 +1,18 @@
+# Managed by Home Pi Infra
+
+Port {{ security_ssh_port }}
+
+PermitRootLogin {{ security_ssh_permit_root_login }}
+
+PubkeyAuthentication {{ 'yes' if security_ssh_pubkey_authentication else 'no' }}
+PasswordAuthentication {{ 'yes' if security_ssh_password_authentication else 'no' }}
+KbdInteractiveAuthentication no
+PermitEmptyPasswords {{ 'yes' if security_ssh_permit_empty_passwords else 'no' }}
+
+MaxAuthTries {{ security_ssh_max_auth_tries }}
+LoginGraceTime {{ security_ssh_login_grace_time }}
+
+X11Forwarding {{ 'yes' if security_ssh_x11_forwarding else 'no' }}
+
+ClientAliveInterval {{ security_ssh_client_alive_interval }}
+ClientAliveCountMax {{ security_ssh_client_alive_count_max }}

@@ -40,3 +40,10 @@ go2rtc_enabled: false
 
 # Backup
 backup_enabled: false
+
+# Security
+security_enabled: true
+security_ssh_port: 22
+security_ssh_password_authentication: true
+security_firewall_enabled: true
+security_automatic_updates_enabled: true

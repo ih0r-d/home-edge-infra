@@ -1,0 +1,27 @@
+---
+security_apt_cache_valid_time: 3600
+
+security_packages:
+  - openssh-server
+  - ufw
+  - unattended-upgrades
+
+security_ssh_permit_root_login: "no"
+security_ssh_pubkey_authentication: true
+security_ssh_max_auth_tries: 3
+security_ssh_login_grace_time: 30
+security_ssh_x11_forwarding: false
+security_ssh_permit_empty_passwords: false
+
+security_ssh_client_alive_interval: 300
+security_ssh_client_alive_count_max: 2
+
+security_ssh_config_directory: /etc/ssh/sshd_config.d
+security_ssh_config_path: "{{ security_ssh_config_directory }}/00-home-pi-infra.conf"
+
+security_firewall_default_incoming: deny
+security_firewall_default_outgoing: allow
+security_firewall_logging: low
+
+security_updates_automatic_reboot: false
+security_updates_remove_unused_dependencies: false
