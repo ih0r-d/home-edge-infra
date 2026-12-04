@@ -1,0 +1,27 @@
+---
+base_apt_cache_valid_time: 3600
+
+base_packages:
+  - ca-certificates
+  - curl
+  - wget
+  - git
+  - jq
+  - unzip
+  - rsync
+  - htop
+  - tree
+  - nano
+  - vim
+  - locales
+  - bash-completion
+  - dnsutils
+  - iproute2
+  - iputils-ping
+  - lsof
+  - usbutils
+  - pciutils
+  - smartmontools
+  - systemd-timesyncd
+
+base_timesync_enabled: true

@@ -1,0 +1,30 @@
+---
+- name: Configure system packages
+  ansible.builtin.import_tasks: packages.yaml
+  tags:
+    - base
+    - packages
+
+- name: Configure system hostname
+  ansible.builtin.import_tasks: hostname.yaml
+  tags:
+    - base
+    - hostname
+
+- name: Configure system timezone
+  ansible.builtin.import_tasks: timezone.yaml
+  tags:
+    - base
+    - timezone
+
+- name: Configure system locale
+  ansible.builtin.import_tasks: locale.yaml
+  tags:
+    - base
+    - locale
+
+- name: Configure time synchronization
+  ansible.builtin.import_tasks: timesync.yaml
+  tags:
+    - base
+    - timesync

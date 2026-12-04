@@ -1,0 +1,15 @@
+---
+- name: Generate system locale
+  community.general.locale_gen:
+    name: "{{ system_locale }}"
+    state: present
+
+- name: Configure default system locale
+  ansible.builtin.lineinfile:
+    path: /etc/default/locale
+    regexp: '^LANG='
+    line: 'LANG={{ system_locale }}'
+    create: true
+    owner: root
+    group: root
+    mode: "0644"

@@ -2,12 +2,18 @@
 - name: Bootstrap home infrastructure
   hosts: home_pi
   become: true
-  gather_facts: true
+  gather_facts: false
 
   vars_files:
     - ../../config/defaults.yaml
 
   pre_tasks:
+    - name: Gather system facts
+      ansible.builtin.setup:
+      become: false
+      tags:
+        - always
+
     - name: Validate operating system
       ansible.builtin.assert:
         that:
@@ -17,6 +23,14 @@
         fail_msg: >-
           Home Pi Infra requires Ubuntu 24.04 LTS ARM64.
         success_msg: System requirements satisfied.
+      become: false
+      tags:
+        - always
+
+  roles:
+    - role: base
+      tags:
+        - base
 
   tasks:
     - name: Display infrastructure configuration
