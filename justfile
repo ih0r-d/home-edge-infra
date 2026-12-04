@@ -8,8 +8,10 @@ import 'just/network.just'
 import 'just/storage.just'
 import 'just/administration.just'
 import 'just/backup.just'
+import 'just/services.just'
 
 ansible_dir := justfile_directory() / "ansible"
+services_dir := justfile_directory() / "services"
 
 # Terminal colors
 cyan := '\033[1;36m'

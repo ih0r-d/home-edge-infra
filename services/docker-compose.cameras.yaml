@@ -1,0 +1,15 @@
+---
+x-service-defaults: &service-defaults
+  restart: unless-stopped
+  init: true
+
+  logging:
+    driver: json-file
+    options:
+      max-size: "${DOCKER_LOG_MAX_SIZE:-10m}"
+      max-file: "${DOCKER_LOG_MAX_FILES:-3}"
+
+  environment:
+    TZ: "${TZ:-Europe/Kyiv}"
+
+services: {}
