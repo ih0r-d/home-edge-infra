@@ -1,0 +1,40 @@
+---
+- name: Create Docker keyring directory
+  ansible.builtin.file:
+    path: "{{ docker_keyring_directory }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install Docker repository signing key
+  ansible.builtin.get_url:
+    url: "{{ docker_repository_url }}/gpg"
+    dest: "{{ docker_keyring_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install APT repository dependencies
+  ansible.builtin.apt:
+    name: python3-debian
+    state: present
+    update_cache: true
+    cache_valid_time: "{{ docker_apt_cache_valid_time }}"
+
+- name: Configure official Docker repository
+  ansible.builtin.deb822_repository:
+    name: docker
+    types:
+      - deb
+    uris:
+      - "{{ docker_repository_url }}"
+    suites:
+      - "{{ ansible_facts['distribution_release'] }}"
+    components:
+      - "{{ docker_repository_channel }}"
+    architectures:
+      - "{{ docker_repository_architecture }}"
+    signed_by: "{{ docker_keyring_path }}"
+    state: present
+  register: docker_repository

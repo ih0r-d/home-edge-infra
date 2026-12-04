@@ -1,0 +1,15 @@
+---
+- name: Validate Docker prerequisites
+  ansible.builtin.import_tasks: validate.yaml
+
+- name: Configure Docker repository
+  ansible.builtin.import_tasks: repository.yaml
+
+- name: Install Docker packages
+  ansible.builtin.import_tasks: packages.yaml
+
+- name: Configure Docker runtime
+  ansible.builtin.import_tasks: configure.yaml
+
+- name: Manage Docker services
+  ansible.builtin.import_tasks: service.yaml

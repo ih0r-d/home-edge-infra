@@ -1,0 +1,58 @@
+---
+- name: Validate Docker storage configuration
+  ansible.builtin.assert:
+    that:
+      - storage_device_uuid | length > 0
+      - storage_device_uuid is match('^[a-fA-F0-9-]+$')
+      - docker_data_root == storage_mount_point + '/docker'
+      - containerd_data_root == storage_mount_point + '/containerd'
+    fail_msg: Docker storage configuration is invalid.
+
+- name: Inspect mounted storage filesystem
+  ansible.builtin.command:
+    argv:
+      - findmnt
+      - --mountpoint
+      - "{{ storage_mount_point }}"
+      - --noheadings
+      - --output
+      - UUID
+  register: docker_storage_mount
+  changed_when: false
+  failed_when: docker_storage_mount.rc not in [0, 1]
+  check_mode: false
+
+- name: Validate Docker storage mount
+  ansible.builtin.assert:
+    that:
+      - docker_storage_mount.rc == 0
+      - docker_storage_mount.stdout | trim == storage_device_uuid
+    fail_msg: Docker requires the configured SSD to be mounted.
+
+- name: Inspect default runtime directories
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /var/lib/docker
+    - /var/lib/containerd
+  register: docker_default_directories
+
+- name: Inspect existing runtime data
+  ansible.builtin.find:
+    paths:
+      - "{{ item.item }}"
+    recurse: false
+    hidden: true
+    file_type: any
+  loop: "{{ docker_default_directories.results }}"
+  when: item.stat.isdir | default(false)
+  register: docker_existing_data
+
+- name: Prevent implicit runtime data migration
+  ansible.builtin.assert:
+    that:
+      - item.matched == 0
+      - item.skipped_paths | default({}) | length == 0
+    fail_msg: Existing runtime data requires manual migration.
+  loop: "{{ docker_existing_data.results }}"
+  when: not (item.skipped | default(false))

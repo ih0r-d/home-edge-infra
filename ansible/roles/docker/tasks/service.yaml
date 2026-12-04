@@ -1,0 +1,45 @@
+---
+- name: Apply pending runtime configuration
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start Docker runtime services
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: "{{ docker_systemd_units }}"
+
+- name: Verify Docker Engine
+  ansible.builtin.command:
+    argv:
+      - docker
+      - version
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Verify Docker Compose
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - version
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Retrieve Docker runtime information
+  ansible.builtin.command:
+    argv:
+      - docker
+      - info
+      - --format
+      - json
+  register: docker_runtime_info
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Confirm Docker storage configuration
+  ansible.builtin.assert:
+    that:
+      - (docker_runtime_info.stdout | from_json).DockerRootDir == docker_data_root
+    fail_msg: Docker is not using the configured storage root.
+  when: not ansible_check_mode

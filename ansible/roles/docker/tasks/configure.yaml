@@ -1,0 +1,81 @@
+---
+- name: Create runtime configuration directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ docker_config_directory }}"
+    - "{{ docker_containerd_config_directory }}"
+
+- name: Create runtime storage directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ docker_data_root }}"
+    - "{{ containerd_data_root }}"
+
+- name: Configure Docker daemon
+  ansible.builtin.template:
+    src: daemon.json.j2
+    dest: "{{ docker_config_directory }}/daemon.json"
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/bin/dockerd --validate --config-file=%s
+  notify: Restart Docker
+
+- name: Configure containerd runtime
+  ansible.builtin.template:
+    src: containerd.toml.j2
+    dest: "{{ docker_containerd_config_directory }}/config.toml"
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - Restart containerd
+    - Restart Docker
+
+- name: Create systemd override directories
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ item }}.d"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ docker_systemd_units }}"
+
+- name: Configure runtime storage dependencies
+  ansible.builtin.template:
+    src: storage.conf.j2
+    dest: "/etc/systemd/system/{{ item }}.d/storage.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ docker_systemd_units }}"
+  notify:
+    - Reload systemd
+    - Restart containerd
+    - Restart Docker socket
+    - Restart Docker
+
+- name: Configure runtime storage guards
+  ansible.builtin.template:
+    src: storage-guard.conf.j2
+    dest: "/etc/systemd/system/{{ item }}.d/storage-guard.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - containerd.service
+    - docker.service
+  notify:
+    - Reload systemd
+    - Restart containerd
+    - Restart Docker

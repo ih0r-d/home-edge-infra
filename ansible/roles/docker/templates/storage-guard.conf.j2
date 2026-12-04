@@ -1,0 +1,2 @@
+[Service]
+ExecStartPre=/usr/bin/findmnt --mountpoint {{ storage_mount_point }} --source UUID={{ storage_device_uuid }} --noheadings
