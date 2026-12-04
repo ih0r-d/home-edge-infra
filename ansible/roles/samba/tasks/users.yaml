@@ -1,0 +1,16 @@
+---
+- name: Create Samba storage group
+  ansible.builtin.group:
+    name: "{{ samba_group_name }}"
+    system: true
+    state: present
+
+- name: Create Samba storage user
+  ansible.builtin.user:
+    name: "{{ samba_username }}"
+    group: "{{ samba_group_name }}"
+    system: true
+    create_home: false
+    shell: "{{ samba_user_shell }}"
+    password_lock: true
+    state: present

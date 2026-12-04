@@ -1,0 +1,17 @@
+---
+- name: Configure Samba storage permissions
+  ansible.builtin.file:
+    path: "{{ samba_share_path }}"
+    state: directory
+    owner: "{{ samba_username }}"
+    group: "{{ samba_group_name }}"
+    mode: "{{ samba_directory_mode }}"
+
+- name: Create Samba storage directories
+  ansible.builtin.file:
+    path: "{{ samba_share_path }}/{{ item }}"
+    state: directory
+    owner: "{{ samba_username }}"
+    group: "{{ samba_group_name }}"
+    mode: "{{ samba_directory_mode }}"
+  loop: "{{ samba_directories }}"

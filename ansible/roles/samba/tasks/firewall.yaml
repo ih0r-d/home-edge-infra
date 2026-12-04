@@ -1,0 +1,19 @@
+---
+- name: Allow Samba access from trusted local networks
+  community.general.ufw:
+    rule: allow
+    port: "445"
+    proto: tcp
+    from_ip: "{{ item }}"
+    comment: Home Pi Infra Samba LAN
+  loop: "{{ samba_allowed_networks }}"
+
+- name: Allow Samba access through Tailscale
+  community.general.ufw:
+    rule: allow
+    port: "445"
+    proto: tcp
+    interface: tailscale0
+    direction: in
+    comment: Home Pi Infra Samba Tailscale
+  when: tailscale_enabled | bool

@@ -1,0 +1,48 @@
+---
+- name: Validate Samba storage configuration
+  ansible.builtin.assert:
+    that:
+      - storage_device_uuid | length > 0
+      - storage_device_uuid is match('^[a-fA-F0-9-]+$')
+      - samba_share_path == storage_mount_point + '/storage'
+      - samba_username is match('^[a-z_][a-z0-9_-]*$')
+      - samba_group_name is match('^[a-z_][a-z0-9_-]*$')
+      - samba_username != 'root'
+      - samba_group_name != 'root'
+      - samba_share_name is match('^[a-zA-Z0-9_-]+$')
+    fail_msg: Samba configuration is invalid.
+
+- name: Inspect mounted storage filesystem
+  ansible.builtin.command:
+    argv:
+      - findmnt
+      - --mountpoint
+      - "{{ storage_mount_point }}"
+      - --noheadings
+      - --output
+      - UUID
+  register: samba_storage_mount
+  changed_when: false
+  failed_when: samba_storage_mount.rc not in [0, 1]
+  check_mode: false
+
+- name: Validate Samba storage mount
+  ansible.builtin.assert:
+    that:
+      - samba_storage_mount.rc == 0
+      - samba_storage_mount.stdout | trim == storage_device_uuid
+    fail_msg: Samba requires the configured SSD to be mounted.
+
+- name: Inspect Samba storage directory
+  ansible.builtin.stat:
+    path: "{{ samba_share_path }}"
+    follow: false
+  register: samba_storage_directory
+
+- name: Validate Samba storage directory
+  ansible.builtin.assert:
+    that:
+      - samba_storage_directory.stat.exists
+      - samba_storage_directory.stat.isdir | default(false)
+      - not (samba_storage_directory.stat.islnk | default(false))
+    fail_msg: Samba storage must be an existing physical directory.

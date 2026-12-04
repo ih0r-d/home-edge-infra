@@ -1,0 +1,30 @@
+---
+- name: Configure Samba server
+  ansible.builtin.template:
+    src: smb.conf.j2
+    dest: "{{ samba_config_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+    validate: /usr/bin/testparm -s %s
+  notify: Restart Samba
+
+- name: Create Samba systemd override directory
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ samba_service_name }}.d"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Configure Samba storage dependency
+  ansible.builtin.template:
+    src: storage.conf.j2
+    dest: "/etc/systemd/system/{{ samba_service_name }}.d/storage.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - Reload Samba systemd configuration
+    - Restart Samba

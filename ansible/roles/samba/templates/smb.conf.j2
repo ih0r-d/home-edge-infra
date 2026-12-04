@@ -1,0 +1,43 @@
+# Managed by Home Pi Infra
+
+[global]
+    workgroup = {{ samba_workgroup }}
+    server string = {{ samba_server_name }}
+    server role = standalone server
+
+    security = user
+    map to guest = Never
+
+    server min protocol = {{ samba_min_protocol }}
+    smb ports = 445
+    disable netbios = yes
+
+    log file = /var/log/samba/log.%m
+    max log size = {{ samba_log_max_size }}
+    logging = file
+
+    load printers = no
+    printing = bsd
+    printcap name = /dev/null
+    disable spoolss = yes
+
+    unix extensions = no
+    wide links = no
+
+[{{ samba_share_name }}]
+    comment = Home Pi Infra Storage
+    path = {{ samba_share_path }}
+
+    browseable = yes
+    read only = no
+    guest ok = no
+
+    valid users = {{ samba_username }}
+
+    force group = {{ samba_group_name }}
+
+    create mask = {{ samba_create_mask }}
+    force create mode = 0660
+
+    directory mask = {{ samba_directory_mask }}
+    force directory mode = 02770

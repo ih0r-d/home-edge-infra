@@ -1,0 +1,33 @@
+---
+- name: Disable legacy NetBIOS service
+  ansible.builtin.systemd_service:
+    name: nmbd.service
+    enabled: false
+    state: stopped
+
+- name: Apply pending Samba configuration
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start Samba service
+  ansible.builtin.systemd_service:
+    name: "{{ samba_service_name }}"
+    enabled: true
+    state: started
+
+- name: Verify Samba configuration
+  ansible.builtin.command:
+    argv:
+      - testparm
+      - -s
+      - "{{ samba_config_path }}"
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Display Samba connection information
+  ansible.builtin.debug:
+    msg:
+      share: "{{ samba_share_name }}"
+      path: "{{ samba_share_path }}"
+      username: "{{ samba_username }}"
+      connection: "smb://{{ samba_server_name }}/{{ samba_share_name }}"
+      authentication: "Run sudo smbpasswd -a {{ samba_username }}"

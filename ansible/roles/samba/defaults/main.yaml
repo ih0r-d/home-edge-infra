@@ -1,0 +1,25 @@
+---
+samba_apt_cache_valid_time: 3600
+
+samba_packages:
+  - samba
+  - smbclient
+
+samba_service_name: smbd.service
+samba_config_path: /etc/samba/smb.conf
+
+samba_user_shell: /usr/sbin/nologin
+
+samba_min_protocol: SMB3_00
+
+samba_directory_mode: "2770"
+samba_create_mask: "0660"
+samba_directory_mask: "0770"
+
+samba_log_max_size: 1000
+
+samba_directories:
+  - Documents
+  - Media
+  - Projects
+  - Shared

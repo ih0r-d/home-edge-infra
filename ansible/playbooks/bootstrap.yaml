@@ -50,6 +50,11 @@
       tags:
         - tailscale
 
+    - role: samba
+      when: samba_enabled | bool
+      tags:
+        - samba
+
   tasks:
     - name: Display infrastructure configuration
       ansible.builtin.debug:
