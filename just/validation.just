@@ -1,4 +1,3 @@
-
 # Display Ansible inventory
 [group('validation')]
 inventory:
@@ -56,21 +55,31 @@ validate:
     just lint-ansible
     just config-check
 
+# Normalize YAML formatting
+[group('validation')]
+format-yaml:
+    printf '\n{{ cyan }}HOME PI INFRA · YAML FORMAT{{ reset }}\n'
+    printf '%s\n' '{{ separator }}'
+    cd "{{ justfile_directory() }}" && uv run --locked python scripts/format-yaml.py
+    printf '{{ green }}✓ YAML formatting completed{{ reset }}\n\n'
+
 # Format Ansible YAML files
 [group('validation')]
 format-ansible:
+    just format-yaml
     printf '\n{{ cyan }}HOME PI INFRA · ANSIBLE FORMAT{{ reset }}\n'
     printf '%s\n' '{{ separator }}'
     cd "{{ ansible_dir }}" && uv run --locked ansible-lint -c ../.ansible-lint --fix=none
-    printf '%s\n\n' '{{ separator }}'
+    printf '{{ green }}✓ Ansible formatting completed{{ reset }}\n\n'
 
 # Automatically fix Ansible lint violations
 [group('validation')]
 fix-ansible:
+    just format-yaml
     printf '\n{{ cyan }}HOME PI INFRA · ANSIBLE FIX{{ reset }}\n'
     printf '%s\n' '{{ separator }}'
     cd "{{ ansible_dir }}" && uv run --locked ansible-lint -c ../.ansible-lint --fix
-    printf '%s\n\n' '{{ separator }}'
+    printf '{{ green }}✓ Ansible automatic fixes completed{{ reset }}\n\n'
 
 # Format project files
 [group('validation')]
