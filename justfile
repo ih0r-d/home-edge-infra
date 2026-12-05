@@ -11,6 +11,7 @@ import 'just/administration.just'
 import 'just/backup.just'
 import 'just/services.just'
 import 'just/mqtt.just'
+import 'just/homeassistant.just'
 
 ansible_dir := justfile_directory() / "ansible"
 services_dir := justfile_directory() / "services"
