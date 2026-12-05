@@ -14,7 +14,6 @@
       - homeassistant_enabled is boolean
       - mosquitto_enabled is boolean
       - zigbee2mqtt_enabled is boolean
-      - go2rtc_enabled is boolean
     fail_msg: Service activation flags must be boolean values.
 
 - name: Validate required application services
@@ -34,7 +33,6 @@
     - "{{ homeassistant_version }}"
     - "{{ mosquitto_version }}"
     - "{{ zigbee2mqtt_version }}"
-    - "{{ go2rtc_version }}"
 
 - name: Validate Docker logging configuration
   ansible.builtin.assert:

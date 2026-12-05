@@ -1,21 +1,15 @@
 ---
-# System
 system_hostname: home-pi
 system_timezone: Europe/Kyiv
 
-# Storage
 storage_device_uuid: ""
 
-# Network access
 samba_allowed_networks: []
 cockpit_allowed_networks: []
 homeassistant_allowed_networks: []
 
-# Optional services
 zigbee2mqtt_enabled: false
-go2rtc_enabled: false
 
-# Backup
 backup_enabled: false
 backup_repository: ""
 backup_timer_enabled: false

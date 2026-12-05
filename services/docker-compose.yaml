@@ -3,7 +3,6 @@ name: home-pi-infra
 
 include:
   - docker-compose.smart-home.yaml
-  - docker-compose.cameras.yaml
 
 networks:
   smart-home:

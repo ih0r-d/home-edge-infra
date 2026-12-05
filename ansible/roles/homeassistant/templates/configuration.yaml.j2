@@ -1,6 +1,5 @@
 ---
-default_config:
-
+# Core configuration
 homeassistant:
   name: {{ homeassistant_name | to_json }}
   time_zone: {{ system_timezone | to_json }}
@@ -8,20 +7,52 @@ homeassistant:
   currency: UAH
   country: UA
 
+# User interface
+frontend:
+config:
+mobile_app:
+my:
+
+# Discovery
+dhcp:
+ssdp:
+zeroconf:
+
+# System integrations
+conversation:
+assist_pipeline:
+homeassistant_alerts:
+media_source:
+webhook:
+sun:
+
+# Energy and history
+energy:
+history:
+logbook:
+usage_prediction:
+
+# Native camera streaming
+stream:
+
+# HTTP server
 http:
   server_port: {{ homeassistant_port }}
   ip_ban_enabled: true
   login_attempts_threshold: 5
 
+# Database
 recorder:
   purge_keep_days: {{ homeassistant_recorder_keep_days }}
   auto_purge: true
   auto_repack: true
   commit_interval: {{ homeassistant_recorder_commit_interval }}
 
+# Logging
 logger:
   default: warning
 
+# User configuration
 automation: !include automations.yaml
 script: !include scripts.yaml
 scene: !include scenes.yaml

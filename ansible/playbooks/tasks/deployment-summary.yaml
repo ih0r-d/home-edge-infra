@@ -17,7 +17,4 @@
         zigbee2mqtt:
           enabled: "{{ zigbee2mqtt_enabled }}"
           version: "{{ zigbee2mqtt_version }}"
-        go2rtc:
-          enabled: "{{ go2rtc_enabled }}"
-          version: "{{ go2rtc_version }}"
       containers_deployed: false
