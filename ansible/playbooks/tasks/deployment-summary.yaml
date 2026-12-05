@@ -1,0 +1,23 @@
+---
+- name: Display application infrastructure summary
+  ansible.builtin.debug:
+    msg:
+      phase: Application infrastructure preparation
+      hostname: "{{ system_hostname }}"
+      storage: "{{ storage_services_dir }}"
+      secrets: "{{ infra_secrets_dir }}"
+      compose_project: "{{ docker_project_name }}"
+      services:
+        homeassistant:
+          enabled: "{{ homeassistant_enabled }}"
+          version: "{{ homeassistant_version }}"
+        mosquitto:
+          enabled: "{{ mosquitto_enabled }}"
+          version: "{{ mosquitto_version }}"
+        zigbee2mqtt:
+          enabled: "{{ zigbee2mqtt_enabled }}"
+          version: "{{ zigbee2mqtt_version }}"
+        go2rtc:
+          enabled: "{{ go2rtc_enabled }}"
+          version: "{{ go2rtc_version }}"
+      containers_deployed: false

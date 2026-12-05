@@ -1,0 +1,10 @@
+---
+- name: Validate application infrastructure configuration
+  ansible.builtin.import_tasks: validate.yaml
+  tags:
+    - services_common
+
+- name: Prepare shared application directories
+  ansible.builtin.import_tasks: directories.yaml
+  tags:
+    - services_common

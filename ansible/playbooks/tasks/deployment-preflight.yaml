@@ -1,0 +1,66 @@
+
+---
+- name: Validate deployment storage configuration
+  ansible.builtin.assert:
+    that:
+      - storage_device_uuid | length > 0
+      - storage_device_uuid is match('^[a-fA-F0-9-]+$')
+      - storage_mount_point == '/srv'
+    fail_msg: Deployment requires a configured SSD mounted at /srv.
+
+- name: Inspect persistent storage mount
+  ansible.builtin.command:
+    argv:
+      - findmnt
+      - --mountpoint
+      - "{{ storage_mount_point }}"
+      - --noheadings
+      - --output
+      - UUID
+  register: deployment_storage_mount
+  changed_when: false
+  check_mode: false
+
+- name: Verify persistent storage identity
+  ansible.builtin.assert:
+    that:
+      - deployment_storage_mount.stdout | trim == storage_device_uuid
+    fail_msg: The mounted SSD does not match the configured UUID.
+
+- name: Verify container runtime services
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - is-active
+      - "{{ item }}"
+  loop:
+    - containerd.service
+    - docker.service
+  changed_when: false
+  check_mode: false
+
+- name: Inspect Docker runtime
+  ansible.builtin.command:
+    argv:
+      - docker
+      - info
+      - --format
+      - json
+  register: deployment_docker_info
+  changed_when: false
+  check_mode: false
+
+- name: Verify Docker persistent storage
+  ansible.builtin.assert:
+    that:
+      - (deployment_docker_info.stdout | from_json).DockerRootDir == docker_data_root
+    fail_msg: Docker is not using the configured persistent storage.
+
+- name: Verify Docker Compose availability
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - version
+  changed_when: false
+  check_mode: false

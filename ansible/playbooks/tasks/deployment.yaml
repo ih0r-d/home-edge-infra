@@ -1,0 +1,6 @@
+---
+- name: Prepare common application infrastructure
+  ansible.builtin.import_role:
+    name: services_common
+  tags:
+    - services_common

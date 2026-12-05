@@ -1,0 +1,8 @@
+---
+services_common_directory_owner: root
+services_common_directory_group: root
+services_common_directory_mode: "0750"
+
+services_common_secrets_owner: root
+services_common_secrets_group: root
+services_common_secrets_mode: "0700"
