@@ -10,3 +10,9 @@
     name: mosquitto
   tags:
     - mosquitto
+
+- name: Provision Home Assistant
+  ansible.builtin.import_role:
+    name: homeassistant
+  tags:
+    - homeassistant

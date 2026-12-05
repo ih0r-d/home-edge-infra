@@ -1,0 +1,27 @@
+---
+default_config:
+
+homeassistant:
+  name: {{ homeassistant_name | to_json }}
+  time_zone: {{ system_timezone | to_json }}
+  unit_system: metric
+  currency: UAH
+  country: UA
+
+http:
+  server_port: {{ homeassistant_port }}
+  ip_ban_enabled: true
+  login_attempts_threshold: 5
+
+recorder:
+  purge_keep_days: {{ homeassistant_recorder_keep_days }}
+  auto_purge: true
+  auto_repack: true
+  commit_interval: {{ homeassistant_recorder_commit_interval }}
+
+logger:
+  default: warning
+
+automation: !include automations.yaml
+script: !include scripts.yaml
+scene: !include scenes.yaml
