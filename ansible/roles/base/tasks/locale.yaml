@@ -7,8 +7,8 @@
 - name: Configure default system locale
   ansible.builtin.lineinfile:
     path: /etc/default/locale
-    regexp: '^LANG='
-    line: 'LANG={{ system_locale }}'
+    regexp: "^LANG="
+    line: "LANG={{ system_locale }}"
     create: true
     owner: root
     group: root

@@ -55,6 +55,5 @@
 - name: Validate existing mount
   ansible.builtin.assert:
     that:
-      - storage_existing_mount.rc == 1 or
-        storage_existing_mount.stdout | trim == storage_device_uuid
+      - storage_existing_mount.rc == 1 or storage_existing_mount.stdout | trim == storage_device_uuid
     fail_msg: Storage mount point is occupied by another filesystem.
