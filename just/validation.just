@@ -55,3 +55,32 @@ validate:
     just lint-yaml
     just lint-ansible
     just config-check
+
+# Format Ansible YAML files
+[group('validation')]
+format-ansible:
+    printf '\n{{ cyan }}HOME PI INFRA · ANSIBLE FORMAT{{ reset }}\n'
+    printf '%s\n' '{{ separator }}'
+    cd "{{ ansible_dir }}" && uv run --locked ansible-lint -c ../.ansible-lint --fix=none
+    printf '%s\n\n' '{{ separator }}'
+
+# Automatically fix Ansible lint violations
+[group('validation')]
+fix-ansible:
+    printf '\n{{ cyan }}HOME PI INFRA · ANSIBLE FIX{{ reset }}\n'
+    printf '%s\n' '{{ separator }}'
+    cd "{{ ansible_dir }}" && uv run --locked ansible-lint -c ../.ansible-lint --fix
+    printf '%s\n\n' '{{ separator }}'
+
+# Format project files
+[group('validation')]
+format:
+    just --fmt
+    just format-ansible
+
+# Automatically fix and validate project files
+[group('validation')]
+fix:
+    just --fmt
+    just fix-ansible
+    just validate
