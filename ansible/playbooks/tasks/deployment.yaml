@@ -4,3 +4,9 @@
     name: services_common
   tags:
     - services_common
+
+- name: Provision Mosquitto
+  ansible.builtin.import_role:
+    name: mosquitto
+  tags:
+    - mosquitto

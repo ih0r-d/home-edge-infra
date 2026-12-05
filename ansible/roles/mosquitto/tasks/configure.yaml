@@ -1,0 +1,31 @@
+---
+- name: Install Mosquitto broker configuration
+  ansible.builtin.copy:
+    src: "{{ mosquitto_source_directory }}/mosquitto.conf"
+    dest: "{{ mosquitto_config_dir }}/mosquitto.conf"
+    owner: root
+    group: "{{ mosquitto_gid | string }}"
+    mode: "{{ mosquitto_config_file_mode }}"
+    backup: false
+  register: mosquitto_broker_configuration
+  when: not ansible_check_mode
+
+- name: Install Mosquitto access control configuration
+  ansible.builtin.copy:
+    src: "{{ mosquitto_source_directory }}/acl.conf"
+    dest: "{{ mosquitto_config_dir }}/acl.conf"
+    owner: root
+    group: "{{ mosquitto_gid | string }}"
+    mode: "{{ mosquitto_config_file_mode }}"
+    backup: false
+  register: mosquitto_acl_configuration
+  when: not ansible_check_mode
+
+- name: Record Mosquitto configuration change state
+  ansible.builtin.set_fact:
+    mosquitto_configuration_changed: >-
+      {{
+        (mosquitto_password_generation.changed | default(false))
+        or (mosquitto_broker_configuration.changed | default(false))
+        or (mosquitto_acl_configuration.changed | default(false))
+      }}

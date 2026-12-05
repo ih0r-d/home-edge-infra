@@ -1,0 +1,25 @@
+---
+- name: Validate Mosquitto configuration
+  ansible.builtin.import_tasks: validate.yaml
+  tags:
+    - mosquitto
+
+- name: Prepare Mosquitto directories
+  ansible.builtin.import_tasks: directories.yaml
+  tags:
+    - mosquitto
+
+- name: Prepare Mosquitto credentials
+  ansible.builtin.import_tasks: secrets.yaml
+  tags:
+    - mosquitto
+
+- name: Prepare Mosquitto password database
+  ansible.builtin.import_tasks: passwords.yaml
+  tags:
+    - mosquitto
+
+- name: Prepare Mosquitto configuration
+  ansible.builtin.import_tasks: configure.yaml
+  tags:
+    - mosquitto
