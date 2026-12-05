@@ -1,0 +1,30 @@
+---
+version: 4
+
+homeassistant:
+  enabled: true
+
+mqtt:
+  server: mqtt://mosquitto:1883
+  base_topic: zigbee2mqtt
+  user: zigbee2mqtt
+
+serial:
+  port: /dev/zigbee
+
+frontend:
+  enabled: true
+  host: 0.0.0.0
+  port: 8080
+
+advanced:
+  log_level: info
+  log_output:
+    - console
+  channel: 20
+  network_key: GENERATE
+  pan_id: GENERATE
+  ext_pan_id: GENERATE
+
+availability:
+  enabled: true

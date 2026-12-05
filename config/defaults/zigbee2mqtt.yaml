@@ -1,2 +1,18 @@
 ---
 zigbee2mqtt_enabled: false
+zigbee2mqtt_version: "2.6.3"
+
+zigbee2mqtt_data_dir: "{{ storage_services_dir }}/zigbee2mqtt/data"
+
+zigbee2mqtt_frontend_enabled: true
+zigbee2mqtt_frontend_port: 8080
+
+zigbee2mqtt_mqtt_server: mqtt://mosquitto:1883
+zigbee2mqtt_mqtt_username: zigbee2mqtt
+zigbee2mqtt_mqtt_base_topic: zigbee2mqtt
+
+zigbee2mqtt_serial_device: ""
+zigbee2mqtt_serial_adapter: ""
+
+zigbee2mqtt_channel: 20
+zigbee2mqtt_log_level: info

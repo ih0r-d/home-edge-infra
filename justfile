@@ -12,6 +12,7 @@ import 'just/backup.just'
 import 'just/services.just'
 import 'just/mqtt.just'
 import 'just/homeassistant.just'
+import 'just/zigbee2mqtt.just'
 
 ansible_dir := justfile_directory() / "ansible"
 services_dir := justfile_directory() / "services"
