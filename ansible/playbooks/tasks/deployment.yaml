@@ -1,5 +1,5 @@
 ---
-- name: Prepare common application infrastructure
+- name: Prepare common service infrastructure
   ansible.builtin.import_role:
     name: services_common
   tags:
@@ -16,3 +16,10 @@
     name: homeassistant
   tags:
     - homeassistant
+
+- name: Provision Zigbee2MQTT
+  ansible.builtin.import_role:
+    name: zigbee2mqtt
+  when: zigbee2mqtt_enabled | bool
+  tags:
+    - zigbee2mqtt

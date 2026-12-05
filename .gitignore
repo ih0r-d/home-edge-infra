@@ -9,6 +9,7 @@ secrets/
 *.key
 *.agekey
 secrets.yaml
+!ansible/roles/**/tasks/secrets.yaml
 !secrets.example.yaml
 
 # Ansible

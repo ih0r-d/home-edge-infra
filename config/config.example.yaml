@@ -9,6 +9,8 @@ cockpit_allowed_networks: []
 homeassistant_allowed_networks: []
 
 zigbee2mqtt_enabled: false
+zigbee2mqtt_serial_device: ""
+zigbee2mqtt_serial_adapter: ""
 
 backup_enabled: false
 backup_repository: ""

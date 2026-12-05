@@ -1,0 +1,20 @@
+---
+- name: Initialize Zigbee2MQTT configuration
+  ansible.builtin.template:
+    src: configuration.yaml.j2
+    dest: "{{ zigbee2mqtt_data_dir }}/configuration.yaml"
+    owner: "{{ zigbee2mqtt_directory_owner }}"
+    group: "{{ zigbee2mqtt_directory_group }}"
+    mode: "{{ zigbee2mqtt_config_file_mode }}"
+    force: false
+    backup: false
+  when: not ansible_check_mode
+
+- name: Enforce Zigbee2MQTT configuration permissions
+  ansible.builtin.file:
+    path: "{{ zigbee2mqtt_data_dir }}/configuration.yaml"
+    state: file
+    owner: "{{ zigbee2mqtt_directory_owner }}"
+    group: "{{ zigbee2mqtt_directory_group }}"
+    mode: "{{ zigbee2mqtt_config_file_mode }}"
+  when: not ansible_check_mode

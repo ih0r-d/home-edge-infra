@@ -1,0 +1,32 @@
+---
+version: 4
+
+homeassistant:
+  enabled: true
+
+mqtt:
+  server: {{ zigbee2mqtt_mqtt_server | to_json }}
+  base_topic: {{ zigbee2mqtt_mqtt_base_topic | to_json }}
+  user: {{ zigbee2mqtt_mqtt_username | to_json }}
+  password: '!mqtt-secret.yaml password'
+
+serial:
+  port: {{ zigbee2mqtt_container_serial_device | to_json }}
+  adapter: {{ zigbee2mqtt_serial_adapter | to_json }}
+
+frontend:
+  enabled: {{ zigbee2mqtt_frontend_enabled | to_json }}
+  host: "0.0.0.0"
+  port: {{ zigbee2mqtt_container_frontend_port }}
+
+advanced:
+  log_level: {{ zigbee2mqtt_log_level | to_json }}
+  log_output:
+    - console
+  channel: {{ zigbee2mqtt_channel }}
+  network_key: GENERATE
+  pan_id: GENERATE
+  ext_pan_id: GENERATE
+
+availability:
+  enabled: true
