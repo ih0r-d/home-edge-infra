@@ -12,4 +12,34 @@ x-service-defaults: &service-defaults
   environment:
     TZ: "${TZ:-Europe/Kyiv}"
 
-services: {}
+services:
+  go2rtc:
+    <<: *service-defaults
+
+    image: "alexxit/go2rtc:${GO2RTC_VERSION:-1.9.9}"
+
+    profiles:
+      - cameras
+
+    network_mode: host
+
+    volumes:
+      - type: bind
+        source: "${STORAGE_SERVICES_DIR:-/srv/services}/go2rtc/config"
+        target: /config
+        bind:
+          create_host_path: false
+
+    healthcheck:
+      test: >-
+        wget -q -O /dev/null
+        http://127.0.0.1:1984/api/streams
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+    security_opt:
+      - no-new-privileges:true
+
+    stop_grace_period: 30s
