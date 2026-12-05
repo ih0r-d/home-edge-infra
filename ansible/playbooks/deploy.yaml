@@ -1,18 +1,38 @@
 ---
-- name: Deploy home infrastructure
+- name: Deploy Home Pi services
   hosts: home_pi
   become: true
-  gather_facts: true
+  gather_facts: false
 
-  vars_files:
-    - ../../config/defaults.yaml
+  pre_tasks:
+    - name: Run system preflight
+      ansible.builtin.import_tasks: tasks/preflight.yaml
+      tags:
+        - always
 
-  tasks:
-    - name: Validate storage mount point
+    - name: Load infrastructure configuration
+      ansible.builtin.import_tasks: tasks/configuration.yaml
+      tags:
+        - always
+
+    - name: Validate storage configuration
+      ansible.builtin.assert:
+        that:
+          - storage_device_uuid | length > 0
+        fail_msg: Storage device UUID must be configured.
+      tags:
+        - always
+
+    - name: Verify persistent storage mount
       ansible.builtin.command:
         argv:
-          - mountpoint
-          - --quiet
+          - findmnt
+          - --mountpoint
           - "{{ storage_mount_point }}"
+          - --source
+          - "UUID={{ storage_device_uuid }}"
+          - --noheadings
       changed_when: false
       check_mode: false
+      tags:
+        - always

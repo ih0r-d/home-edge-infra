@@ -1,0 +1,13 @@
+---
+samba_enabled: true
+
+samba_workgroup: WORKGROUP
+samba_server_name: "{{ system_hostname }}"
+
+samba_username: home-storage
+samba_group_name: home-storage
+
+samba_share_name: storage
+samba_share_path: "{{ storage_shared_dir }}"
+
+samba_allowed_networks: []

@@ -1,0 +1,5 @@
+---
+infra_name: home-pi-infra
+infra_install_dir: /opt/home-pi-infra
+infra_config_dir: /etc/home-pi-infra
+infra_secrets_dir: "{{ infra_config_dir }}/secrets"

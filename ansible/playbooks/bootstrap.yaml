@@ -1,21 +1,23 @@
 ---
-- name: Bootstrap home infrastructure
+- name: Bootstrap Home Pi infrastructure
   hosts: home_pi
   become: true
   gather_facts: false
 
-  vars_files:
-    - ../../config/defaults.yaml
-
   pre_tasks:
-    - name: Run infrastructure preflight checks
+    - name: Run system preflight
       ansible.builtin.import_tasks: tasks/preflight.yaml
       tags:
         - always
 
+    - name: Load infrastructure configuration
+      ansible.builtin.import_tasks: tasks/configuration.yaml
+      tags:
+        - always
+
   tasks:
-    - name: Provision home infrastructure
+    - name: Provision infrastructure
       ansible.builtin.import_tasks: tasks/provisioning.yaml
 
-    - name: Display infrastructure summary
+    - name: Display provisioning summary
       ansible.builtin.import_tasks: tasks/summary.yaml

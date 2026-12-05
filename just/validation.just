@@ -7,47 +7,51 @@ inventory:
     cd "{{ ansible_dir }}" && uv run --locked ansible-inventory --graph
     printf '%s\n\n' '{{ separator }}'
 
-# List provisioning tasks by role
+# Display tasks for an infrastructure role
 [group('validation')]
 tasks role:
-    printf '\n{{ cyan }}HOME PI INFRA · {{ uppercase(role) }}{{ reset }}\n'
+    printf '\n{{ cyan }}HOME PI INFRA · ROLE TASKS{{ reset }}\n'
     printf '%s\n' '{{ separator }}'
-    cd "{{ ansible_dir }}" && uv run --locked ansible-playbook \
-        playbooks/bootstrap.yaml \
-        --tags "{{ role }}" \
-        --list-tasks | awk '/TAGS: \[/ && !/play #/ { sub(/^[ \t]+/, ""); sub(/[ \t]+TAGS:.*/, ""); sub(/^[^:]+ : /, ""); printf "  %02d. %s\n", ++n, $0 }'
+    cd "{{ ansible_dir }}" && uv run --locked ansible-playbook playbooks/bootstrap.yaml --tags "{{ role }}" --list-tasks | awk '/TAGS: \[/ && !/play #/ { sub(/^[ \t]+/, ""); sub(/[ \t]+TAGS:.*/, ""); sub(/^[^:]+ : /, ""); printf "  %02d. %s\n", ++n, $0 }'
     printf '%s\n\n' '{{ separator }}'
 
-# Validate Ansible playbooks
+# Validate Ansible playbook syntax
 [group('validation')]
 check:
-    printf '{{ blue }}→ Checking Ansible syntax{{ reset }}\n'
+    printf '\n{{ cyan }}HOME PI INFRA · SYNTAX CHECK{{ reset }}\n'
+    printf '%s\n' '{{ separator }}'
     cd "{{ ansible_dir }}" && uv run --locked ansible-playbook playbooks/bootstrap.yaml --syntax-check
-    printf '{{ green }}  ✓ Bootstrap playbook{{ reset }}\n'
     cd "{{ ansible_dir }}" && uv run --locked ansible-playbook playbooks/deploy.yaml --syntax-check
-    printf '{{ green }}  ✓ Deploy playbook{{ reset }}\n\n'
+    printf '{{ green }}✓ Playbook syntax is valid{{ reset }}\n\n'
 
 # Validate YAML files
 [group('validation')]
 lint-yaml:
-    printf '{{ blue }}→ Checking YAML{{ reset }}\n'
+    printf '\n{{ cyan }}HOME PI INFRA · YAML LINT{{ reset }}\n'
+    printf '%s\n' '{{ separator }}'
     uv run --locked yamllint .
-    printf '{{ green }}  ✓ YAML validation passed{{ reset }}\n\n'
+    printf '{{ green }}✓ YAML validation passed{{ reset }}\n\n'
 
-# Validate Ansible configuration
+# Validate Ansible code
 [group('validation')]
 lint-ansible:
-    printf '{{ blue }}→ Checking Ansible quality{{ reset }}\n'
+    printf '\n{{ cyan }}HOME PI INFRA · ANSIBLE LINT{{ reset }}\n'
+    printf '%s\n' '{{ separator }}'
     cd "{{ ansible_dir }}" && uv run --locked ansible-lint -c ../.ansible-lint
-    printf '{{ green }}  ✓ Ansible production profile passed{{ reset }}\n\n'
+    printf '{{ green }}✓ Ansible validation passed{{ reset }}\n\n'
 
-# Run all validation tasks
+# Validate modular configuration
+[group('validation')]
+config-check:
+    printf '\n{{ cyan }}HOME PI INFRA · CONFIGURATION VALIDATION{{ reset }}\n'
+    printf '%s\n' '{{ separator }}'
+    uv run --locked python "{{ justfile_directory() }}/scripts/validate-config.py"
+    printf '{{ green }}✓ Configuration validation passed{{ reset }}\n\n'
+
+# Run all infrastructure validations
 [group('validation')]
 validate:
-    printf '\n{{ cyan }}HOME PI INFRA · VALIDATION{{ reset }}\n'
-    printf '%s\n' '{{ separator }}'
     just check
     just lint-yaml
     just lint-ansible
-    printf '%s\n' '{{ separator }}'
-    printf '{{ green }}✓ All validation checks passed{{ reset }}\n\n'
+    just config-check

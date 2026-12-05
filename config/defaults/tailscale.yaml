@@ -1,0 +1,3 @@
+---
+tailscale_enabled: true
+tailscale_hostname: "{{ system_hostname }}"

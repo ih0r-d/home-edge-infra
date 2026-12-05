@@ -1,0 +1,9 @@
+---
+docker_project_name: home-pi-infra
+
+docker_data_root: "{{ storage_mount_point }}/docker"
+containerd_data_root: "{{ storage_mount_point }}/containerd"
+
+docker_log_driver: json-file
+docker_log_max_size: 10m
+docker_log_max_files: 3

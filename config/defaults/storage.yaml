@@ -1,0 +1,9 @@
+---
+storage_mount_point: /srv
+storage_filesystem: ext4
+storage_device_uuid: ""
+
+storage_services_dir: "{{ storage_mount_point }}/services"
+storage_shared_dir: "{{ storage_mount_point }}/storage"
+storage_apps_dir: "{{ storage_mount_point }}/apps"
+storage_backups_dir: "{{ storage_mount_point }}/backups"

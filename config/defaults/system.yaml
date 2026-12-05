@@ -1,0 +1,4 @@
+---
+system_hostname: home-pi
+system_timezone: Europe/Kyiv
+system_locale: en_US.UTF-8

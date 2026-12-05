@@ -1,0 +1,13 @@
+---
+homeassistant_enabled: true
+homeassistant_version: "2026.11.0"
+
+homeassistant_name: Home
+homeassistant_port: 8123
+
+homeassistant_config_dir: "{{ storage_services_dir }}/homeassistant/config"
+
+homeassistant_allowed_networks: []
+
+homeassistant_recorder_keep_days: 30
+homeassistant_recorder_commit_interval: 5

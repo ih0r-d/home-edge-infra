@@ -1,0 +1,6 @@
+---
+cockpit_enabled: true
+cockpit_port: 9090
+cockpit_idle_timeout: 30
+
+cockpit_allowed_networks: []
