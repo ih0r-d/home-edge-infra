@@ -1,5 +1,5 @@
 ---
-- name: Deploy Home Pi application services
+- name: Verify Home Pi platform readiness
   hosts: home_pi
   become: true
   gather_facts: false
@@ -15,16 +15,13 @@
       tags:
         - always
 
-    - name: Run deployment preflight
+    - name: Verify platform storage and container tooling
       ansible.builtin.import_tasks: tasks/deployment-preflight.yaml
       tags:
         - always
 
   tasks:
-    - name: Deploy application infrastructure
-      ansible.builtin.import_tasks: tasks/deployment.yaml
-
-    - name: Display deployment summary
+    - name: Display platform readiness summary
       ansible.builtin.import_tasks: tasks/deployment-summary.yaml
       tags:
         - always

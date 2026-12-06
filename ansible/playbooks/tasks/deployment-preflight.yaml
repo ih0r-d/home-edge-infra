@@ -1,11 +1,13 @@
 ---
-- name: Validate deployment storage configuration
+- name: Validate platform storage configuration
   ansible.builtin.assert:
     that:
       - storage_device_uuid | length > 0
       - storage_device_uuid is match('^[a-fA-F0-9-]+$')
       - storage_mount_point == '/srv'
-    fail_msg: Deployment requires a configured SSD mounted at /srv.
+      - storage_services_dir == storage_mount_point + '/services'
+      - storage_apps_dir == storage_mount_point + '/apps'
+    fail_msg: Platform readiness requires a configured SSD at /srv with the standard service and application paths.
 
 - name: Inspect persistent storage mount
   ansible.builtin.command:
@@ -25,6 +27,59 @@
     that:
       - deployment_storage_mount.stdout | trim == storage_device_uuid
     fail_msg: The mounted SSD does not match the configured UUID.
+
+- name: Inspect SSD workspace directories
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    follow: false
+    get_checksum: false
+  loop:
+    - "{{ storage_services_dir }}"
+    - "{{ storage_apps_dir }}"
+  register: deployment_workspace_directories
+
+- name: Verify SSD workspace directories
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+      - item.stat.isdir | default(false)
+      - not (item.stat.islnk | default(false))
+    fail_msg: Workspace directories must be physical directories prepared by bootstrap.
+  loop: "{{ deployment_workspace_directories.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Verify infrastructure configuration location
+  ansible.builtin.assert:
+    that:
+      - infra_config_dir == '/etc/home-pi-infra'
+    fail_msg: The infrastructure configuration directory must be /etc/home-pi-infra.
+
+- name: Inspect infrastructure configuration directory
+  ansible.builtin.stat:
+    path: "{{ infra_config_dir }}"
+    follow: false
+    get_checksum: false
+  register: deployment_config_directory
+
+- name: Verify infrastructure configuration directory
+  ansible.builtin.assert:
+    that:
+      - deployment_config_directory.stat.isdir | default(false)
+      - not (deployment_config_directory.stat.islnk | default(false))
+      - deployment_config_directory.stat.uid | default(-1) == 0
+    fail_msg: The infrastructure configuration directory must be a root-owned physical directory.
+  when: deployment_config_directory.stat.exists
+
+- name: Validate Docker logging configuration
+  ansible.builtin.assert:
+    that:
+      - docker_log_driver == 'json-file'
+      - docker_log_max_size is string
+      - docker_log_max_size is match('^[1-9][0-9]*[kmg]$')
+      - docker_log_max_files is integer
+      - docker_log_max_files > 0
+    fail_msg: Docker logging configuration is invalid.
 
 - name: Verify container runtime services
   ansible.builtin.command:

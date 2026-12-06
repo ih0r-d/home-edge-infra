@@ -9,14 +9,9 @@ import 'just/network.just'
 import 'just/storage.just'
 import 'just/administration.just'
 import 'just/backup.just'
-import 'just/services.just'
-import 'just/mqtt.just'
-import 'just/homeassistant.just'
-import 'just/zigbee2mqtt.just'
 import 'just/deployment.just'
 
 ansible_dir := justfile_directory() / "ansible"
-services_dir := justfile_directory() / "services"
 
 # Terminal colors
 cyan := '\033[1;36m'

@@ -23,20 +23,27 @@ check:
     cd "{{ ansible_dir }}" && uv run --locked ansible-playbook playbooks/deploy.yaml --syntax-check
     printf '{{ green }}✓ Playbook syntax is valid{{ reset }}\n\n'
 
-# Validate YAML files
+# Validate active implementation YAML
 [group('validation')]
 lint-yaml:
     printf '\n{{ cyan }}HOME PI INFRA · YAML LINT{{ reset }}\n'
     printf '%s\n' '{{ separator }}'
-    uv run --locked yamllint .
+    uv run --locked yamllint --strict -c .yamllint.yaml ansible config .github .ansible-lint .yamllint.yaml .sops.yaml
     printf '{{ green }}✓ YAML validation passed{{ reset }}\n\n'
+
+# Report historical audit YAML diagnostics separately
+[group('audit')]
+lint-audit-yaml:
+    printf '\n{{ cyan }}HOME PI INFRA · HISTORICAL AUDIT YAML LINT{{ reset }}\n'
+    printf '%s\n' '{{ separator }}'
+    uv run --locked yamllint --strict -c .yamllint.yaml docs/audit
 
 # Validate Ansible code
 [group('validation')]
 lint-ansible:
     printf '\n{{ cyan }}HOME PI INFRA · ANSIBLE LINT{{ reset }}\n'
     printf '%s\n' '{{ separator }}'
-    cd "{{ ansible_dir }}" && uv run --locked ansible-lint -c ../.ansible-lint
+    cd "{{ ansible_dir }}" && uv run --locked ansible-lint --offline -c ../.ansible-lint
     printf '{{ green }}✓ Ansible validation passed{{ reset }}\n\n'
 
 # Validate modular configuration

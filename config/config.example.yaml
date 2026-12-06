@@ -2,15 +2,13 @@
 system_hostname: home-pi
 system_timezone: Europe/Kyiv
 
+# Set the UUID of the already formatted ext4 SSD before bootstrap.
 storage_device_uuid: ""
 
+samba_enabled: false
 samba_allowed_networks: []
+cockpit_enabled: false
 cockpit_allowed_networks: []
-homeassistant_allowed_networks: []
-
-zigbee2mqtt_enabled: false
-zigbee2mqtt_serial_device: ""
-zigbee2mqtt_serial_adapter: ""
 
 backup_enabled: false
 backup_repository: ""

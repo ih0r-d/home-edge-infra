@@ -1,20 +1,10 @@
 ---
-- name: Display application infrastructure summary
+- name: Display verified platform baseline
   ansible.builtin.debug:
     msg:
-      phase: Application infrastructure preparation
-      hostname: "{{ system_hostname }}"
-      storage: "{{ storage_services_dir }}"
-      secrets: "{{ infra_secrets_dir }}"
-      compose_project: "{{ docker_project_name }}"
-      services:
-        homeassistant:
-          enabled: "{{ homeassistant_enabled }}"
-          version: "{{ homeassistant_version }}"
-        mosquitto:
-          enabled: "{{ mosquitto_enabled }}"
-          version: "{{ mosquitto_version }}"
-        zigbee2mqtt:
-          enabled: "{{ zigbee2mqtt_enabled }}"
-          version: "{{ zigbee2mqtt_version }}"
-      containers_deployed: false
+      status: Platform readiness checks passed
+      storage_mount: "{{ storage_mount_point }}"
+      docker_data_root: "{{ (deployment_docker_info.stdout | from_json).DockerRootDir }}"
+      infrastructure_workspace: "{{ storage_services_dir }}"
+      user_application_workspace: "{{ storage_apps_dir }}"
+      application_management: Operator-managed, outside this playbook

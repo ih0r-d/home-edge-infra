@@ -1,5 +1,5 @@
 ---
-samba_enabled: true
+samba_enabled: false
 
 samba_workgroup: WORKGROUP
 samba_server_name: "{{ system_hostname }}"

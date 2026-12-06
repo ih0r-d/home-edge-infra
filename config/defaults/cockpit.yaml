@@ -1,5 +1,5 @@
 ---
-cockpit_enabled: true
+cockpit_enabled: false
 cockpit_port: 9090
 cockpit_idle_timeout: 30
 
