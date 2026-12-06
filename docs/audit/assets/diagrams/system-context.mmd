@@ -1,0 +1,9 @@
+flowchart LR
+  Op[Operator with SSH client] --> |LAN or tailnet| Pi[Current target: Raspberry Pi]
+  Pi --> |APT and image downloads| Public[Ubuntu, vendor APT and image registries]
+  Pi <-->|Optional manual enrollment| TS[Tailscale control and relay services]
+  Pi --> |Optional encrypted snapshots| Vault[Operator-selected Restic repository]
+  Clients[Optional LAN and tailnet clients] --> Pi
+  Pi -.-> Future[Proposed independent application hosting]
+  classDef proposed stroke-dasharray: 5 5,stroke:#7651a1
+  class Future proposed

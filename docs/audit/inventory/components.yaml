@@ -1,0 +1,329 @@
+schema_version: 1
+inventory: components
+scope: working_tree_at_1ac4bde
+records:
+- id: base
+  status: IMPLEMENTED
+  findings: —
+  actual: Ubuntu packages, hostname, locale, timezone and NTP
+  dependencies: Ubuntu Noble ARM64, APT, systemd
+  production_readiness_and_next_action: Basic configuration implemented. Add live locale and time check, preserve
+    existing host aliases.
+  migration: KEEP
+  static_validation: see validation-results.yaml
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: ansible/roles/base/tasks/main.yaml
+    lines: 2-30
+  - path: ansible/roles/base/tasks/hostname.yaml
+    lines: 2-12
+- id: storage
+  status: IMPLEMENTED
+  findings: STO-01, STO-02, STO-03
+  actual: Mount selected existing ext4 and create six directories
+  dependencies: Operator UUID, block device, ansible.posix
+  production_readiness_and_next_action: Guard first boot and runtime writers, verify expected device and remove
+    metadata double ownership before production.
+  migration: IMPROVE
+  static_validation: see validation-results.yaml
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: ansible/roles/storage/tasks/main.yaml
+    lines: 2-9
+  - path: ansible/roles/storage/tasks/validate.yaml
+    lines: 2-59
+- id: docker
+  status: IMPLEMENTED
+  findings: ANS-02, SUP-01
+  actual: Install CE, containerd, Buildx, Compose, configure SSD roots and guards
+  dependencies: Storage, upstream Docker APT, systemd
+  production_readiness_and_next_action: Pilot only until runtime upgrade, guard and daemon restart behavior
+    pass on Pi.
+  migration: IMPROVE
+  static_validation: see validation-results.yaml
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: ansible/roles/docker/tasks/main.yaml
+    lines: 2-15
+  - path: ansible/roles/docker/tasks/configure.yaml
+    lines: 24-81
+- id: security
+  status: PARTIALLY_IMPLEMENTED
+  findings: SEC-01, SEC-02, SEC-03
+  actual: Render SSH and APT hardening, configure host UFW
+  dependencies: Ubuntu openssh, UFW, systemd
+  production_readiness_and_next_action: Establish key-only scoped access, effective rule checks, revocation
+    and upgrade/reboot policy.
+  migration: IMPROVE
+  static_validation: see validation-results.yaml
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: ansible/roles/security/tasks/main.yaml
+    lines: 2-13
+  - path: config/defaults/security.yaml
+    lines: 2-8
+- id: tailscale
+  status: IMPLEMENTED
+  findings: NET-01, SUP-01
+  actual: Install daemon and show status. Enrollment remains manual.
+  dependencies: Vendor APT, tailnet policy, outbound Internet
+  production_readiness_and_next_action: Useful behind CGNAT after ACL setup and operator pairing. Test fallback
+    and policy.
+  migration: KEEP
+  static_validation: see validation-results.yaml
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: ansible/roles/tailscale/tasks/main.yaml
+    lines: 2-9
+  - path: ansible/roles/tailscale/tasks/service.yaml
+    lines: 2-43
+  - path: just/network.just
+    lines: 4-9
+- id: samba
+  status: IMPLEMENTED
+  findings: STO-02, SEC-03, NET-01
+  actual: Create local identity, SSD share with SMB3, and smbd service. SMB password manual.
+  dependencies: Storage, APT, manual smbpasswd, optional UFW/Tailscale
+  production_readiness_and_next_action: Keep only for file sharing, reconcile rules and preserve files and
+    identity.
+  migration: MAKE_OPTIONAL
+  static_validation: see validation-results.yaml
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: ansible/roles/samba/tasks/main.yaml
+    lines: 2-22
+  - path: ansible/roles/samba/templates/smb.conf.j2
+    lines: 8-43
+- id: cockpit
+  status: IMPLEMENTED
+  findings: NET-01
+  actual: Install administration packages, enable wildcard socket and HTTPS readiness
+  dependencies: APT, PAM/system user, optional UFW/Tailscale
+  production_readiness_and_next_action: Opt in if GUI adds recurring value. Verify certificate and grants.
+  migration: MAKE_OPTIONAL
+  static_validation: see validation-results.yaml
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: ansible/roles/cockpit/tasks/main.yaml
+    lines: 2-18
+  - path: ansible/roles/cockpit/tasks/service.yaml
+    lines: 5-37
+- id: backup
+  status: PARTIALLY_IMPLEMENTED
+  findings: BKP-01
+  actual: Install optional Restic script/service/timer, operator credentials and init
+  dependencies: Storage, Restic, configured backend
+  production_readiness_and_next_action: Add consistency, actual retention and off-device restore rehearsal.
+  migration: IMPROVE
+  static_validation: see validation-results.yaml
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: ansible/roles/backup/tasks/main.yaml
+    lines: 2-12
+  - path: ansible/roles/backup/templates/backup.sh.j2
+    lines: 24-56
+- id: services_common
+  status: PARTIALLY_IMPLEMENTED
+  findings: APP-01
+  actual: Validate fixed paths/log settings and require HA/MQTT, then prepare /etc directories
+  dependencies: Storage and smart-home variables
+  production_readiness_and_next_action: Extract small neutral host configuration boundary, remove service
+    assertions from core.
+  migration: REFACTOR
+  static_validation: see validation-results.yaml
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: ansible/roles/services_common/tasks/validate.yaml
+    lines: 2-79
+  - path: ansible/roles/services_common/tasks/directories.yaml
+    lines: 2-16
+- id: mosquitto
+  status: PARTIALLY_IMPLEMENTED
+  findings: APP-02, SUP-03, SEC-04
+  actual: Provision config and credentials, temporary helper container hashes database. Main broker requires
+    manual Compose.
+  dependencies: Docker, storage, common paths, registry on cache miss
+  production_readiness_and_next_action: Opt-in MQTT with patched release, topic model and tested rotation.
+    Remove hard-coded HA/Zigbee users after migration.
+  migration: MAKE_OPTIONAL
+  static_validation: see validation-results.yaml
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: ansible/roles/mosquitto/tasks/main.yaml
+    lines: 2-25
+  - path: ansible/roles/mosquitto/files/generate-passwords.py
+    lines: 87-126
+- id: homeassistant
+  status: OBSOLETE
+  findings: APP-02, SUP-02
+  actual: Seed configuration and access rules, retain runtime edits. Compose available manually.
+  dependencies: Storage, broker healthy, MQTT credential, image
+  production_readiness_and_next_action: Archive /config, automations, accounts and database before retiring.
+  migration: REMOVE
+  static_validation: see validation-results.yaml
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: ansible/roles/homeassistant/tasks/main.yaml
+    lines: 2-23
+  - path: services/docker-compose.smart-home.yaml
+    lines: 15-46
+- id: zigbee2mqtt
+  status: OBSOLETE
+  findings: APP-02, APP-03
+  actual: Optional serial adapter, initialized config and MQTT secret, no live disable in normal entry point
+  dependencies: Persistent serial ID, broker, HA flag, image and storage
+  production_readiness_and_next_action: Archive coordinator network data and secrets, decommission exact project/service.
+  migration: REMOVE
+  static_validation: see validation-results.yaml
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: ansible/roles/zigbee2mqtt/tasks/main.yaml
+    lines: 2-20
+  - path: ansible/roles/zigbee2mqtt/tasks/validate.yaml
+    lines: 2-40
+- id: cameras
+  status: OBSOLETE
+  findings: SUP-02
+  actual: Dedicated Compose profile removed by 3e2ab17. Native HA stream remains and HA image build bundles
+    go2rtc.
+  dependencies: HA for retained stream; historical AlexxIT image
+  production_readiness_and_next_action: Archive existing camera data where discovered, remove camera residues
+    with HA.
+  migration: REMOVE
+  static_validation: see validation-results.yaml
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: git@aaea1a9
+  - path: git@3e2ab17
+  - path: ansible/roles/homeassistant/templates/configuration.yaml.j2
+    lines: 35-36
+  - path: ansible/roles/cockpit/tasks/validate.yaml
+    lines: 3-9
+- id: services_deploy
+  status: BROKEN
+  findings: DEP-01, APP-01, APP-03
+  actual: Worktree role has validation, fingerprint, env, removal and Compose tasks. No caller.
+  dependencies: community.docker, Compose >=2.20 with include, prepared configs
+  production_readiness_and_next_action: Retain design ideas only, build a bounded opt-in lifecycle for future
+    modules.
+  migration: REPLACE
+  static_validation: relevant playbook syntax parsed; dormant role not validated by playbook
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: ansible/playbooks/tasks/deployment.yaml
+    lines: 2-25
+  - path: ansible/roles/services_deploy/tasks/main.yaml
+    lines: 2-25
+  - path: services/docker-compose.yaml
+    lines: 2-10
+- id: configuration-validation
+  status: PARTIALLY_IMPLEMENTED
+  findings: CFG-01
+  actual: Python validates defaults and known keys; role assertions enforce selected values.
+  dependencies: PyYAML, modular defaults and local host file
+  production_readiness_and_next_action: Share one strict schema and ownership checks across CLI and playbooks.
+  migration: IMPROVE
+  static_validation: see validation-results.yaml
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: scripts/validate-config.py
+    lines: 17-119
+  - path: ansible/playbooks/tasks/configuration.yaml
+    lines: 2-25
+- id: installation
+  status: NOT_IMPLEMENTED
+  findings: OPS-01
+  actual: Installer is empty; Just requires tools already installed.
+  dependencies: Existing Ubuntu user, sudo, Python 3.13 controller, uv/Just
+  production_readiness_and_next_action: Build a local verified install flow, formalize prerequisites.
+  migration: IMPROVE
+  static_validation: see validation-results.yaml
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: install.sh
+  - path: just/setup.just
+    lines: 4-12
+  - path: pyproject.toml
+    lines: 1-16
+- id: updates
+  status: NOT_IMPLEMENTED
+  findings: OPS-01, ANS-02
+  actual: APT auto updates are separate from project/image rollout. Project updater empty.
+  dependencies: Release manifest, previous state, backup
+  production_readiness_and_next_action: Introduce staged releases and application/image compatibility checks.
+  migration: IMPROVE
+  static_validation: see validation-results.yaml
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: scripts/update.sh
+  - path: ansible/roles/security/tasks/updates.yaml
+    lines: 2-25
+- id: rollback
+  status: NOT_IMPLEMENTED
+  findings: APP-03, BKP-01
+  actual: Template backup and Restic helper do not enact rollback.
+  dependencies: Release, data consistency, recovery manifests
+  production_readiness_and_next_action: Define automatic metadata rollback and explicit database recovery
+    decisions.
+  migration: IMPROVE
+  static_validation: see validation-results.yaml
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: docs/recovery.md
+  - path: ansible/roles/services_deploy/tasks/reconcile.yaml
+    lines: 2-20
+- id: diagnostics
+  status: PARTIALLY_IMPLEMENTED
+  findings: OPS-01
+  actual: Just exposes service statuses, logs and timers. doctor empty.
+  dependencies: Live Linux service access, Docker permissions
+  production_readiness_and_next_action: Provide one read-only redacted host report and actionable failures.
+  migration: IMPROVE
+  static_validation: see validation-results.yaml
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: scripts/doctor.sh
+  - path: just/services.just
+    lines: 19-56
+  - path: just/backup.just
+    lines: 10-32
+- id: testing
+  status: NOT_IMPLEMENTED
+  findings: OPS-01, ANS-01
+  actual: Static checks exist; no committed test suite or scenarios.
+  dependencies: Fixtures, Ubuntu ARM64 and Pi
+  production_readiness_and_next_action: Require unit, recovery and repeated provisioning gates.
+  migration: IMPROVE
+  static_validation: see validation-results.yaml
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: just/validation.just
+    lines: 17-56
+  - path: .github/workflows/validate.yaml
+- id: ci-cd
+  status: NOT_IMPLEMENTED
+  findings: OPS-01
+  actual: Validation and release workflows are empty.
+  dependencies: CI, release provenance and authored policy
+  production_readiness_and_next_action: Add static and isolated integration checks, signed release process
+    after passing gates.
+  migration: IMPROVE
+  static_validation: see validation-results.yaml
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: .github/workflows/validate.yaml
+  - path: .github/workflows/release.yaml
+- id: observability
+  status: NOT_IMPLEMENTED
+  findings: STO-03
+  actual: Status commands and healthchecks exist; no collection, alerting or capacity budget.
+  dependencies: systemd journal, SMART, optional telemetry
+  production_readiness_and_next_action: Start with service/disk/backup checks. Defer heavy stack until needed.
+  migration: DEFER
+  static_validation: see validation-results.yaml
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: just/services.just
+    lines: 19-56
+  - path: ansible/roles/base/defaults/main.yaml
+    lines: 4-25

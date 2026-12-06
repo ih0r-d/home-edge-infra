@@ -1,0 +1,554 @@
+schema_version: 1
+inventory: validation-results
+scope: working_tree_at_1ac4bde
+records:
+- id: git-worktree
+  command: git --no-optional-locks diff --check
+  cwd: <repo>
+  exit_code: 0
+  stdout: ''
+  stderr: ''
+  environment_overrides: {}
+  evidence:
+  - path: services/docker-compose.smart-home.yaml
+    lines: 1-149
+  result: PASS
+- id: git-index
+  command: git --no-optional-locks diff --cached --check
+  cwd: <repo>
+  exit_code: 0
+  stdout: ''
+  stderr: ''
+  environment_overrides: {}
+  evidence:
+  - path: audit/en/repository-inventory.md
+  result: PASS
+- id: just-list
+  command: just --list
+  cwd: <repo>
+  exit_code: 0
+  stdout: "Available recipes:\n    default\n\n    [administration]\n    cockpit-listen                   \
+    \      # Display Cockpit listening configuration\n    cockpit-logs lines=\"100\"               # Display\
+    \ Cockpit service logs\n    cockpit-status                         # Display Cockpit socket status\n\n\
+    \    [backup]\n    backup-logs lines=\"100\"                # Display backup logs\n    backup-run    \
+    \                         # Run infrastructure backup\n    backup-schedule                        # Display\
+    \ backup schedule\n    backup-status                          # Display backup service status\n\n    [deployment]\n\
+    \    deploy-tasks role=\"all\"                # Display application deployment tasks\n\n    [homeassistant]\n\
+    \    ha-check                               # Validate Home Assistant configuration\n    ha-follow   \
+    \                           # Follow Home Assistant logs\n    ha-logs lines=\"100\"                  \
+    \  # Display Home Assistant logs\n    ha-restart                             # Restart Home Assistant\n\
+    \    ha-status                              # Display Home Assistant status\n    ha-version          \
+    \                   # Display Home Assistant version\n\n    [infrastructure]\n    bootstrap          \
+    \                    # Provision the host\n    deploy                                 # Deploy infrastructure\
+    \ services\n\n    [mqtt]\n    mqtt-follow                            # Follow MQTT broker logs\n    mqtt-logs\
+    \ lines=\"100\"                  # Display MQTT broker logs\n    mqtt-metrics                        \
+    \   # Display MQTT broker metrics\n    mqtt-restart                           # Restart MQTT broker\n\
+    \    mqtt-status                            # Display MQTT broker status\n\n    [network]\n    tailscale-ip\
+    \                           # Display Tailscale IP addresses\n    tailscale-login                    \
+    \    # Authenticate Tailscale device\n    tailscale-status                       # Display Tailscale network\
+    \ status\n\n    [services]\n    services-check                         # Validate Docker Compose configuration\n\
+    \    services-follow service                # Follow service logs\n    services-list                 \
+    \         # Display available services\n    services-logs service lines=\"100\"      # Display service\
+    \ logs\n    services-restart service               # Restart a service\n    services-stats           \
+    \              # Display container resource usage\n    services-status                        # Display\
+    \ service status\n\n    [setup]\n    dependencies                           # Synchronize project dependencies\n\
+    \n    [storage]\n    samba-check                            # Validate Samba server configuration\n  \
+    \  samba-connections                      # Display active Samba connections\n    samba-password username=\"\
+    home-storage\" # Configure Samba user password\n    samba-status                           # Display Samba\
+    \ service status\n\n    [validation]\n    check                                  # Validate Ansible playbook\
+    \ syntax\n    config-check                           # Validate modular configuration\n    fix       \
+    \                             # Automatically fix and validate project files\n    fix-ansible        \
+    \                    # Automatically fix Ansible lint violations\n    format                         \
+    \        # Format project files\n    format-ansible                         # Format Ansible YAML files\n\
+    \    format-yaml                            # Normalize YAML formatting\n    inventory               \
+    \               # Display Ansible inventory\n    lint-ansible                           # Validate Ansible\
+    \ code\n    lint-yaml                              # Validate YAML files\n    tasks role             \
+    \                # Display tasks for an infrastructure role\n    validate                            \
+    \   # Run all infrastructure validations\n\n    [zigbee2mqtt]\n    zigbee-devices                    \
+    \     # Display available serial devices\n    zigbee-follow                          # Follow Zigbee2MQTT\
+    \ logs\n    zigbee-logs lines=\"100\"                # Display Zigbee2MQTT logs\n    zigbee-restart  \
+    \                       # Restart Zigbee2MQTT\n    zigbee-status                          # Display Zigbee2MQTT\
+    \ status\n"
+  stderr: ''
+  environment_overrides: {}
+  evidence:
+  - path: justfile
+    lines: 2-31
+  result: PASS
+- id: just-format
+  command: just --unstable --fmt --check
+  cwd: <snapshot>
+  exit_code: 0
+  stdout: ''
+  stderr: ''
+  environment_overrides: {}
+  evidence:
+  - path: justfile
+    lines: 2-31
+  result: PASS
+- id: config
+  command: <repo>/.venv/bin/python -B scripts/validate-config.py
+  cwd: <snapshot>
+  exit_code: 0
+  stdout: "  OK  backup.yaml (8 keys)\n  OK  cockpit.yaml (4 keys)\n  OK  docker.yaml (6 keys)\n  OK  homeassistant.yaml\
+    \ (8 keys)\n  OK  infrastructure.yaml (4 keys)\n  OK  mosquitto.yaml (9 keys)\n  OK  samba.yaml (8 keys)\n\
+    \  OK  security.yaml (5 keys)\n  OK  storage.yaml (7 keys)\n  OK  system.yaml (3 keys)\n  OK  tailscale.yaml\
+    \ (2 keys)\n  OK  zigbee2mqtt.yaml (12 keys)\n  OK  config.example.yaml (12 overrides)\n\nValidated 76\
+    \ unique configuration keys.\n"
+  stderr: ''
+  environment_overrides: {}
+  evidence:
+  - path: scripts/validate-config.py
+    lines: 101-119
+  result: PASS
+- id: yaml
+  command: <repo>/.venv/bin/yamllint .
+  cwd: <snapshot>
+  exit_code: 0
+  stdout: ''
+  stderr: ''
+  environment_overrides: {}
+  evidence:
+  - path: .yamllint.yaml
+    lines: 1-45
+  result: PASS
+- id: ansible-version
+  command: <repo>/.venv/bin/ansible-playbook --version
+  cwd: <snapshot>/ansible
+  exit_code: 0
+  stdout: "ansible-playbook [core 2.21.7]\n  config file = /private<snapshot>/ansible/ansible.cfg\n  configured\
+    \ module search path = ['<home>/.ansible/plugins/modules', '/usr/share/ansible/plugins/modules']\n  ansible\
+    \ python module location = <repo>/.venv/lib/python3.13/site-packages/ansible\n  ansible collection location\
+    \ = <home>/.ansible/collections:/usr/share/ansible/collections\n  executable location = <repo>/.venv/bin/ansible-playbook\n\
+    \  python version = 3.13.3 (v3.13.3:6280bb54784, Apr  8 2025, 10:47:54) [Clang 15.0.0 (clang-1500.3.9.4)]\
+    \ (<repo>/.venv/bin/python3)\n  jinja version = 3.1.6\n  pyyaml version = 6.0.4 (with libyaml v0.2.6)\n"
+  stderr: ''
+  environment_overrides: {}
+  evidence:
+  - path: pyproject.toml
+    lines: 6-16
+  result: PASS
+- id: bootstrap-syntax-check
+  command: <repo>/.venv/bin/ansible-playbook playbooks/bootstrap.yaml --syntax-check
+  cwd: <snapshot>/ansible
+  exit_code: 0
+  stdout: '
+
+    playbook: playbooks/bootstrap.yaml
+
+    '
+  stderr: ''
+  environment_overrides: {}
+  evidence:
+  - path: ansible/playbooks/bootstrap.yaml
+    lines: 2-23
+  result: PASS
+- id: bootstrap-list-tasks
+  command: <repo>/.venv/bin/ansible-playbook playbooks/bootstrap.yaml --list-tasks
+  cwd: <snapshot>/ansible
+  exit_code: 0
+  stdout: "\nplaybook: playbooks/bootstrap.yaml\n\n  play #1 (home_pi): Bootstrap Home Pi infrastructure\t\
+    TAGS: []\n    tasks:\n      Gather system facts\tTAGS: [always]\n      Validate operating system\tTAGS:\
+    \ [always]\n      Load infrastructure defaults\tTAGS: [always]\n      Check host configuration\tTAGS:\
+    \ [always]\n      Validate host configuration file\tTAGS: [always]\n      Load host configuration\tTAGS:\
+    \ [always]\n      base : Install base system packages\tTAGS: [base, packages]\n      base : Set system\
+    \ hostname\tTAGS: [base, hostname]\n      base : Configure local hostname resolution\tTAGS: [base, hostname]\n\
+    \      base : Set system timezone\tTAGS: [base, timezone]\n      base : Generate system locale\tTAGS:\
+    \ [base, locale]\n      base : Configure default system locale\tTAGS: [base, locale]\n      base : Enable\
+    \ system time synchronization\tTAGS: [base, timesync]\n      storage : Validate storage device UUID\t\
+    TAGS: [storage]\n      storage : Inspect storage device\tTAGS: [storage]\n      storage : Validate storage\
+    \ device\tTAGS: [storage]\n      storage : Detect storage filesystem\tTAGS: [storage]\n      storage :\
+    \ Validate storage filesystem\tTAGS: [storage]\n      storage : Inspect existing mount\tTAGS: [storage]\n\
+    \      storage : Validate existing mount\tTAGS: [storage]\n      storage : Create storage mount point\t\
+    TAGS: [storage]\n      storage : Inspect unmounted storage directory\tTAGS: [storage]\n      storage :\
+    \ Ensure unmounted storage directory is empty\tTAGS: [storage]\n      storage : Mount storage filesystem\t\
+    TAGS: [storage]\n      storage : Verify mounted storage UUID\tTAGS: [storage]\n      storage : Confirm\
+    \ storage mount\tTAGS: [storage]\n      storage : Create infrastructure storage directories\tTAGS: [storage]\n\
+    \      security : Install security packages\tTAGS: [security]\n      security : Validate SSH port configuration\t\
+    TAGS: [security]\n      security : Create SSH configuration directory\tTAGS: [security]\n      security\
+    \ : Configure SSH hardening\tTAGS: [security]\n      security : Validate complete SSH configuration\t\
+    TAGS: [security]\n      security : Enable SSH service\tTAGS: [security]\n      security : Configure default\
+    \ incoming firewall policy\tTAGS: [security]\n      security : Configure default outgoing firewall policy\t\
+    TAGS: [security]\n      security : Allow rate-limited SSH connections\tTAGS: [security]\n      security\
+    \ : Configure firewall logging\tTAGS: [security]\n      security : Enable host firewall\tTAGS: [security]\n\
+    \      security : Configure unattended upgrade policy\tTAGS: [security]\n      security : Configure automatic\
+    \ package updates\tTAGS: [security]\n      security : Manage automatic update timers\tTAGS: [security]\n\
+    \      docker : Validate Docker storage configuration\tTAGS: [docker]\n      docker : Inspect mounted\
+    \ storage filesystem\tTAGS: [docker]\n      docker : Validate Docker storage mount\tTAGS: [docker]\n \
+    \     docker : Inspect default runtime directories\tTAGS: [docker]\n      docker : Inspect existing runtime\
+    \ data\tTAGS: [docker]\n      docker : Prevent implicit runtime data migration\tTAGS: [docker]\n     \
+    \ docker : Create Docker keyring directory\tTAGS: [docker]\n      docker : Install Docker repository signing\
+    \ key\tTAGS: [docker]\n      docker : Install APT repository dependencies\tTAGS: [docker]\n      docker\
+    \ : Configure official Docker repository\tTAGS: [docker]\n      docker : Install Docker Engine and runtime\
+    \ packages\tTAGS: [docker]\n      docker : Create runtime configuration directories\tTAGS: [docker]\n\
+    \      docker : Create runtime storage directories\tTAGS: [docker]\n      docker : Configure Docker daemon\t\
+    TAGS: [docker]\n      docker : Configure containerd runtime\tTAGS: [docker]\n      docker : Create systemd\
+    \ override directories\tTAGS: [docker]\n      docker : Configure runtime storage dependencies\tTAGS: [docker]\n\
+    \      docker : Configure runtime storage guards\tTAGS: [docker]\n      docker : Apply pending runtime\
+    \ configuration\tTAGS: [docker]\n      docker : Enable and start Docker runtime services\tTAGS: [docker]\n\
+    \      docker : Verify Docker Engine\tTAGS: [docker]\n      docker : Verify Docker Compose\tTAGS: [docker]\n\
+    \      docker : Retrieve Docker runtime information\tTAGS: [docker]\n      docker : Confirm Docker storage\
+    \ configuration\tTAGS: [docker]\n      tailscale : Create Tailscale keyring directory\tTAGS: [tailscale]\n\
+    \      tailscale : Install Tailscale repository signing key\tTAGS: [tailscale]\n      tailscale : Install\
+    \ APT repository dependencies\tTAGS: [tailscale]\n      tailscale : Configure official Tailscale repository\t\
+    TAGS: [tailscale]\n      tailscale : Install Tailscale packages\tTAGS: [tailscale]\n      tailscale :\
+    \ Enable and start Tailscale service\tTAGS: [tailscale]\n      tailscale : Verify Tailscale installation\t\
+    TAGS: [tailscale]\n      tailscale : Retrieve Tailscale runtime status\tTAGS: [tailscale]\n      tailscale\
+    \ : Display Tailscale runtime state\tTAGS: [tailscale]\n      tailscale : Display Tailscale authentication\
+    \ instructions\tTAGS: [tailscale]\n      samba : Validate Samba storage configuration\tTAGS: [samba]\n\
+    \      samba : Inspect mounted storage filesystem\tTAGS: [samba]\n      samba : Validate Samba storage\
+    \ mount\tTAGS: [samba]\n      samba : Inspect Samba storage directory\tTAGS: [samba]\n      samba : Validate\
+    \ Samba storage directory\tTAGS: [samba]\n      samba : Install Samba packages\tTAGS: [samba]\n      samba\
+    \ : Create Samba storage group\tTAGS: [samba]\n      samba : Create Samba storage user\tTAGS: [samba]\n\
+    \      samba : Configure Samba storage permissions\tTAGS: [samba]\n      samba : Create Samba storage\
+    \ directories\tTAGS: [samba]\n      samba : Configure Samba server\tTAGS: [samba]\n      samba : Create\
+    \ Samba systemd override directory\tTAGS: [samba]\n      samba : Configure Samba storage dependency\t\
+    TAGS: [samba]\n      samba : Allow Samba access from trusted local networks\tTAGS: [samba]\n      samba\
+    \ : Allow Samba access through Tailscale\tTAGS: [samba]\n      samba : Disable legacy NetBIOS service\t\
+    TAGS: [samba]\n      samba : Apply pending Samba configuration\tTAGS: [samba]\n      samba : Enable and\
+    \ start Samba service\tTAGS: [samba]\n      samba : Verify Samba configuration\tTAGS: [samba]\n      samba\
+    \ : Display Samba connection information\tTAGS: [samba]\n      cockpit : Validate Cockpit port configuration\t\
+    TAGS: [cockpit]\n      cockpit : Validate Cockpit session configuration\tTAGS: [cockpit]\n      cockpit\
+    \ : Install Cockpit packages\tTAGS: [cockpit]\n      cockpit : Create Cockpit configuration directory\t\
+    TAGS: [cockpit]\n      cockpit : Configure Cockpit web server\tTAGS: [cockpit]\n      cockpit : Create\
+    \ Cockpit socket override directory\tTAGS: [cockpit]\n      cockpit : Configure Cockpit listening port\t\
+    TAGS: [cockpit]\n      cockpit : Allow Cockpit access from trusted local networks\tTAGS: [cockpit]\n \
+    \     cockpit : Allow Cockpit access through Tailscale\tTAGS: [cockpit]\n      cockpit : Apply pending\
+    \ Cockpit configuration\tTAGS: [cockpit]\n      cockpit : Enable and start Cockpit socket\tTAGS: [cockpit]\n\
+    \      cockpit : Verify Cockpit socket status\tTAGS: [cockpit]\n      cockpit : Verify Cockpit HTTPS endpoint\t\
+    TAGS: [cockpit]\n      cockpit : Display Cockpit connection information\tTAGS: [cockpit]\n      backup\
+    \ : Validate backup repository configuration\tTAGS: [backup]\n      backup : Validate backup retention\
+    \ policy\tTAGS: [backup]\n      backup : Validate backup schedule\tTAGS: [backup]\n      backup : Inspect\
+    \ mounted storage filesystem\tTAGS: [backup]\n      backup : Validate backup storage mount\tTAGS: [backup]\n\
+    \      backup : Install Restic backup packages\tTAGS: [backup]\n      backup : Create backup configuration\
+    \ directories\tTAGS: [backup]\n      backup : Configure backup environment\tTAGS: [backup]\n      backup\
+    \ : Install backup executable\tTAGS: [backup]\n      backup : Configure backup systemd service\tTAGS:\
+    \ [backup]\n      backup : Configure backup systemd timer\tTAGS: [backup]\n      backup : Inspect backup\
+    \ repository password\tTAGS: [backup]\n      backup : Validate backup repository credentials\tTAGS: [backup]\n\
+    \      backup : Apply pending backup configuration\tTAGS: [backup]\n      backup : Configure backup timer\
+    \ state\tTAGS: [backup]\n      backup : Display backup configuration\tTAGS: [backup]\n      Display infrastructure\
+    \ configuration\tTAGS: []\n"
+  stderr: ''
+  environment_overrides: {}
+  evidence:
+  - path: ansible/playbooks/bootstrap.yaml
+    lines: 2-23
+  result: PASS
+- id: deploy-syntax-check
+  command: <repo>/.venv/bin/ansible-playbook playbooks/deploy.yaml --syntax-check
+  cwd: <snapshot>/ansible
+  exit_code: 0
+  stdout: '
+
+    playbook: playbooks/deploy.yaml
+
+    '
+  stderr: ''
+  environment_overrides: {}
+  evidence:
+  - path: ansible/playbooks/deploy.yaml
+    lines: 2-30
+  result: PASS
+- id: deploy-list-tasks
+  command: <repo>/.venv/bin/ansible-playbook playbooks/deploy.yaml --list-tasks
+  cwd: <snapshot>/ansible
+  exit_code: 0
+  stdout: "\nplaybook: playbooks/deploy.yaml\n\n  play #1 (home_pi): Deploy Home Pi application services\t\
+    TAGS: []\n    tasks:\n      Gather system facts\tTAGS: [always]\n      Validate operating system\tTAGS:\
+    \ [always]\n      Load infrastructure defaults\tTAGS: [always]\n      Check host configuration\tTAGS:\
+    \ [always]\n      Validate host configuration file\tTAGS: [always]\n      Load host configuration\tTAGS:\
+    \ [always]\n      Validate deployment storage configuration\tTAGS: [always]\n      Inspect persistent\
+    \ storage mount\tTAGS: [always]\n      Verify persistent storage identity\tTAGS: [always]\n      Verify\
+    \ container runtime services\tTAGS: [always]\n      Inspect Docker runtime\tTAGS: [always]\n      Verify\
+    \ Docker persistent storage\tTAGS: [always]\n      Verify Docker Compose availability\tTAGS: [always]\n\
+    \      services_common : Validate application storage paths\tTAGS: [services_common]\n      services_common\
+    \ : Validate service activation flags\tTAGS: [services_common]\n      services_common : Validate required\
+    \ application services\tTAGS: [services_common]\n      services_common : Validate application image versions\t\
+    TAGS: [services_common]\n      services_common : Validate Docker logging configuration\tTAGS: [services_common]\n\
+    \      services_common : Inspect application storage directory\tTAGS: [services_common]\n      services_common\
+    \ : Verify application storage directory\tTAGS: [services_common]\n      services_common : Inspect infrastructure\
+    \ configuration directories\tTAGS: [services_common]\n      services_common : Verify infrastructure configuration\
+    \ directories\tTAGS: [services_common]\n      services_common : Prepare infrastructure configuration directory\t\
+    TAGS: [services_common]\n      services_common : Prepare infrastructure secrets directory\tTAGS: [services_common]\n\
+    \      mosquitto : Validate Mosquitto runtime configuration\tTAGS: [mosquitto]\n      mosquitto : Inspect\
+    \ Mosquitto runtime directories\tTAGS: [mosquitto]\n      mosquitto : Verify Mosquitto runtime directories\t\
+    TAGS: [mosquitto]\n      mosquitto : Inspect existing Mosquitto credential files\tTAGS: [mosquitto]\n\
+    \      mosquitto : Verify existing Mosquitto credential files\tTAGS: [mosquitto]\n      mosquitto : Prepare\
+    \ Mosquitto runtime directory\tTAGS: [mosquitto]\n      mosquitto : Prepare Mosquitto configuration directory\t\
+    TAGS: [mosquitto]\n      mosquitto : Prepare Mosquitto persistent data directory\tTAGS: [mosquitto]\n\
+    \      mosquitto : Inspect MQTT client credentials\tTAGS: [mosquitto]\n      mosquitto : Generate missing\
+    \ MQTT client credentials\tTAGS: [mosquitto]\n      mosquitto : Persist generated MQTT client credentials\t\
+    TAGS: [mosquitto]\n      mosquitto : Apply MQTT client credential permissions\tTAGS: [mosquitto]\n   \
+    \   mosquitto : Apply MQTT healthcheck credential permissions\tTAGS: [mosquitto]\n      mosquitto : Install\
+    \ MQTT password database generator\tTAGS: [mosquitto]\n      mosquitto : Generate MQTT password database\t\
+    TAGS: [mosquitto]\n      mosquitto : Apply MQTT password database permissions\tTAGS: [mosquitto]\n   \
+    \   mosquitto : Apply MQTT password state permissions\tTAGS: [mosquitto]\n      mosquitto : Install Mosquitto\
+    \ broker configuration\tTAGS: [mosquitto]\n      mosquitto : Install Mosquitto access control configuration\t\
+    TAGS: [mosquitto]\n      mosquitto : Record Mosquitto configuration change state\tTAGS: [mosquitto]\n\
+    \      homeassistant : Validate Home Assistant runtime configuration\tTAGS: [homeassistant]\n      homeassistant\
+    \ : Inspect Home Assistant runtime directories\tTAGS: [homeassistant]\n      homeassistant : Verify Home\
+    \ Assistant runtime directories\tTAGS: [homeassistant]\n      homeassistant : Inspect Home Assistant configuration\
+    \ files\tTAGS: [homeassistant]\n      homeassistant : Verify Home Assistant configuration files\tTAGS:\
+    \ [homeassistant]\n      homeassistant : Inspect Home Assistant MQTT credential\tTAGS: [homeassistant]\n\
+    \      homeassistant : Verify Home Assistant MQTT credential\tTAGS: [homeassistant]\n      homeassistant\
+    \ : Prepare Home Assistant runtime directory\tTAGS: [homeassistant]\n      homeassistant : Prepare Home\
+    \ Assistant configuration directory\tTAGS: [homeassistant]\n      homeassistant : Initialize Home Assistant\
+    \ main configuration\tTAGS: [homeassistant]\n      homeassistant : Initialize Home Assistant configuration\
+    \ files\tTAGS: [homeassistant]\n      homeassistant : Allow Home Assistant access from trusted networks\t\
+    TAGS: [homeassistant]\n      homeassistant : Allow Home Assistant access through Tailscale\tTAGS: [homeassistant]\n\
+    \      zigbee2mqtt : Validate Zigbee2MQTT settings\tTAGS: [zigbee2mqtt]\n      zigbee2mqtt : Inspect Zigbee\
+    \ coordinator\tTAGS: [zigbee2mqtt]\n      zigbee2mqtt : Verify Zigbee coordinator\tTAGS: [zigbee2mqtt]\n\
+    \      zigbee2mqtt : Inspect Zigbee2MQTT directories\tTAGS: [zigbee2mqtt]\n      zigbee2mqtt : Verify\
+    \ Zigbee2MQTT directories\tTAGS: [zigbee2mqtt]\n      zigbee2mqtt : Inspect Zigbee2MQTT configuration\
+    \ files\tTAGS: [zigbee2mqtt]\n      zigbee2mqtt : Verify Zigbee2MQTT configuration files\tTAGS: [zigbee2mqtt]\n\
+    \      zigbee2mqtt : Inspect uninitialized Zigbee2MQTT data directory\tTAGS: [zigbee2mqtt]\n      zigbee2mqtt\
+    \ : Prevent initialization over existing Zigbee2MQTT data\tTAGS: [zigbee2mqtt]\n      zigbee2mqtt : Create\
+    \ Zigbee2MQTT service directory\tTAGS: [zigbee2mqtt]\n      zigbee2mqtt : Create Zigbee2MQTT persistent\
+    \ data directory\tTAGS: [zigbee2mqtt]\n      zigbee2mqtt : Inspect Zigbee2MQTT MQTT password\tTAGS: [zigbee2mqtt]\n\
+    \      zigbee2mqtt : Verify Zigbee2MQTT MQTT password\tTAGS: [zigbee2mqtt]\n      zigbee2mqtt : Read Zigbee2MQTT\
+    \ MQTT password\tTAGS: [zigbee2mqtt]\n      zigbee2mqtt : Validate Zigbee2MQTT MQTT password format\t\
+    TAGS: [zigbee2mqtt]\n      zigbee2mqtt : Install Zigbee2MQTT MQTT secret\tTAGS: [zigbee2mqtt]\n      zigbee2mqtt\
+    \ : Initialize Zigbee2MQTT configuration\tTAGS: [zigbee2mqtt]\n      zigbee2mqtt : Enforce Zigbee2MQTT\
+    \ configuration permissions\tTAGS: [zigbee2mqtt]\n      Display application infrastructure summary\tTAGS:\
+    \ [always]\n"
+  stderr: ''
+  environment_overrides: {}
+  evidence:
+  - path: ansible/playbooks/deploy.yaml
+    lines: 2-30
+  result: PASS
+- id: inventory
+  command: <repo>/.venv/bin/ansible-inventory --graph
+  cwd: <snapshot>/ansible
+  exit_code: 0
+  stdout: "@all:\n  |--@ungrouped:\n  |--@home_pi:\n  |  |--localhost\n"
+  stderr: ''
+  environment_overrides: {}
+  evidence:
+  - path: ansible/inventory.yaml
+    lines: 1-8
+  result: PASS
+- id: ansible-lint
+  command: <repo>/.venv/bin/ansible-lint --offline -c ../.ansible-lint
+  cwd: <snapshot>/ansible
+  exit_code: 1
+  stdout: ''
+  stderr: "WARNING: PATH altered to include <repo>/.venv/bin :: This is usually a sign of broken local setup,\
+    \ which can cause unexpected behaviors.\nTraceback (most recent call last):\n  File \"<repo>/.venv/bin/ansible-lint\"\
+    , line 10, in <module>\n    sys.exit(_run_cli_entrypoint())\n             ~~~~~~~~~~~~~~~~~~~^^\n  File\
+    \ \"<repo>/.venv/lib/python3.13/site-packages/ansiblelint/__main__.py\", line 545, in _run_cli_entrypoint\n\
+    \    sys.exit(main(sys.argv))\n             ~~~~^^^^^^^^^^\n  File \"<repo>/.venv/lib/python3.13/site-packages/ansiblelint/__main__.py\"\
+    , line 409, in main\n    cache_dir_lock = initialize_options(argv[1:])\n  File \"<repo>/.venv/lib/python3.13/site-packages/ansiblelint/__main__.py\"\
+    , line 151, in initialize_options\n    options.cache_dir = get_cache_dir(\n                        ~~~~~~~~~~~~~^\n\
+    \        pathlib.Path(options.project_dir),\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n        isolated=not\
+    \ options.offline and not has_custom_ansible_env(),\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\
+    \    )\n    ^\n  File \"<repo>/.venv/lib/python3.13/site-packages/ansible_compat/prerun.py\", line 92,\
+    \ in get_cache_dir\n    raise OSError(msg)\nOSError: Cache directory <home>/.ansible is not writable.\n"
+  environment_overrides: {}
+  evidence:
+  - path: .ansible-lint
+    lines: 1-13
+  result: FAILED_ENVIRONMENT
+- id: compose-version
+  command: docker compose --project-directory services --file services/docker-compose.yaml version
+  cwd: <snapshot>
+  exit_code: 0
+  stdout: 'Docker Compose version v2.40.3-desktop.1
+
+    '
+  stderr: ''
+  environment_overrides: {}
+  evidence:
+  - path: services/docker-compose.yaml
+    lines: 2-10
+  result: PASS
+- id: compose-base
+  command: docker compose --project-directory services --file services/docker-compose.yaml config --quiet
+  cwd: <snapshot>
+  exit_code: 0
+  stdout: ''
+  stderr: ''
+  environment_overrides: {}
+  evidence:
+  - path: services/docker-compose.yaml
+    lines: 2-10
+  result: PASS
+- id: compose-all
+  command: docker compose --project-directory services --file services/docker-compose.yaml --profile '*' config
+    --quiet
+  cwd: <snapshot>
+  exit_code: 0
+  stdout: ''
+  stderr: ''
+  environment_overrides: {}
+  evidence:
+  - path: services/docker-compose.yaml
+    lines: 2-10
+  result: PASS
+- id: compose-services
+  command: docker compose --project-directory services --file services/docker-compose.yaml --profile '*' config
+    --services
+  cwd: <snapshot>
+  exit_code: 0
+  stdout: 'mosquitto
+
+    homeassistant
+
+    zigbee2mqtt
+
+    '
+  stderr: ''
+  environment_overrides: {}
+  evidence:
+  - path: services/docker-compose.yaml
+    lines: 2-10
+  result: PASS
+- id: ansible-lint-offline
+  command: <repo>/.venv/bin/ansible-lint --offline -c ../.ansible-lint
+  cwd: <snapshot>/ansible
+  exit_code: 0
+  stdout: ''
+  stderr: 'WARNING: PATH altered to include <repo>/.venv/bin :: This is usually a sign of broken local setup,
+    which can cause unexpected behaviors.
+
+
+    Passed: 0 failure(s), 0 warning(s) in 139 files processed of 160 encountered. Profile ''production'' was
+    required, and it passed.
+
+    '
+  environment_overrides:
+    ANSIBLE_HOME: <snapshot>/audit-home
+    ANSIBLE_COLLECTIONS_PATH: <home>/.ansible/collections
+  evidence:
+  - path: .ansible-lint
+    lines: 1-13
+  result: PASS
+- id: deploy-role-integration
+  command: rg -n services_deploy playbooks
+  cwd: <snapshot>/ansible
+  exit_code: 1
+  stdout: ''
+  stderr: ''
+  environment_overrides: {}
+  evidence:
+  - path: ansible/playbooks/tasks/deployment.yaml
+    lines: 2-25
+  result: NO_MATCH_EXPECTED
+- id: git-secret-path-history
+  command: git log --all --format=%h --name-only -- ':(glob)**/*.pem' ':(glob)**/*.key' ':(glob)**/*.agekey'
+    ':(glob)**/.env' ':(glob)**/*.password'
+  cwd: <repo>
+  exit_code: 0
+  stdout: ''
+  stderr: ''
+  environment_overrides: {}
+  evidence:
+  - path: .gitignore
+    lines: 1-43
+  result: PASS
+- id: dormant-role-syntax
+  command: <repo>/.venv/bin/ansible-playbook audit-dormant-role.yaml --syntax-check
+  cwd: <snapshot>/ansible
+  exit_code: 0
+  stdout: '
+
+    playbook: audit-dormant-role.yaml
+
+    '
+  stderr: ''
+  environment_overrides: {}
+  evidence:
+  - path: ansible/roles/services_deploy/tasks/main.yaml
+    lines: 2-25
+  result: PASS
+- id: python-ast
+  command: <repo>/.venv/bin/python -B -c 'import ast; from pathlib import Path; files=sorted(Path('"'"'scripts'"'"').glob('"'"'*.py'"'"'))+list(Path('"'"'ansible/roles'"'"').glob('"'"'*/files/*.py'"'"'));
+    [ast.parse(p.read_text(), filename=str(p)) for p in files]; print(len(files), '"'"'Python files parsed'"'"')'
+  cwd: <snapshot>
+  exit_code: 0
+  stdout: '3 Python files parsed
+
+    '
+  stderr: ''
+  environment_overrides: {}
+  evidence:
+  - path: scripts/validate-config.py
+    lines: 101-119
+  - path: scripts/format-yaml.py
+    lines: 5-37
+  - path: ansible/roles/mosquitto/files/generate-passwords.py
+    lines: 147-201
+  result: PASS
+- id: collection-versions
+  command: <repo>/.venv/bin/ansible-galaxy collection list -p <home>/.ansible/collections
+  cwd: <snapshot>/ansible
+  exit_code: 0
+  stdout: "\n# <home>/.ansible/collections/ansible_collections\nCollection                               Version\n\
+    ---------------------------------------- -------\nansible.posix                            2.2.2  \ncommunity.docker\
+    \                         5.4.1  \ncommunity.general                        14.1.0 \ncommunity.library_inventory_filtering_v1\
+    \ 1.1.5  \n"
+  stderr: ''
+  environment_overrides: {}
+  evidence:
+  - path: ansible/requirements.yaml
+    lines: 1-5
+  result: PASS
+- id: target-playbooks
+  result: SKIPPED
+  command: null
+  exit_code: null
+  reason: Would run host commands or attempt changes, prohibited by scope. No Pi was accessed.
+  evidence:
+  - path: ansible/playbooks/bootstrap.yaml
+    lines: 2-23
+  - path: ansible/playbooks/deploy.yaml
+    lines: 2-30
+- id: live-services
+  result: SKIPPED
+  command: null
+  exit_code: null
+  reason: No target session. Containers, services and package commands were excluded.
+  evidence:
+  - path: just/services.just
+    lines: 19-56
+- id: host-config
+  result: SKIPPED
+  command: null
+  exit_code: null
+  reason: No target host configuration or credentials requested or read.
+  evidence:
+  - path: ansible/playbooks/tasks/configuration.yaml
+    lines: 8-25
+- id: image-sbom
+  result: SKIPPED
+  command: null
+  exit_code: null
+  reason: No image pulls or dependency installs. Source manifests were reviewed separately.
+  evidence:
+  - path: audit/en/supply-chain-audit.md
+- id: backup-restore
+  result: SKIPPED
+  command: null
+  exit_code: null
+  reason: Requires a target, repository secrets and writable test state.
+  evidence:
+  - path: ansible/roles/backup/templates/backup.sh.j2
+    lines: 24-51
+- id: fix-format
+  result: SKIPPED
+  command: null
+  exit_code: null
+  reason: Would write implementation files or install dependencies.
+  evidence:
+  - path: just/validation.just
+    lines: 58-95
+  - path: just/setup.just
+    lines: 4-12
+- id: secret-scanner
+  result: SKIPPED
+  command: null
+  exit_code: null
+  reason: Filename-oriented history check only. No scanner executed.
+  evidence:
+  - path: .gitignore
+    lines: 1-43

@@ -1,0 +1,17 @@
+sequenceDiagram
+  actor Operator
+  participant Just
+  participant Ansible
+  participant Host as Ubuntu host
+  participant SSD
+  participant Docker
+  Operator->>Just: bootstrap with sudo approval
+  Just->>Ansible: Local inventory
+  Ansible->>Host: Facts and host overrides
+  Ansible->>Host: Base packages, hostname, locale and time
+  Ansible->>SSD: Check UUID and ext4, mount and create paths
+  Ansible->>Host: SSH, UFW and unattended APT
+  Ansible->>Docker: Install packages, configure roots and unit guards
+  Ansible->>Host: Optional Tailscale, Samba, Cockpit and Restic
+  Operator->>Host: Manual Tailscale login, Samba password and Restic initialization
+  Note over Host,SSD: Expected flow. Pi runtime unverified.

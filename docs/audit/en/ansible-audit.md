@@ -1,0 +1,29 @@
+# Ansible engineering audit
+
+[Audit index](README.md) · [Українська](../uk/ansible-audit.md)
+
+## Entry points and execution model
+
+Localhost and sudo root are intentional for installation on Pi. Inventory host key checking does not protect the local command or the operator's SSH hop. Both plays turn off automatic fact gathering, call `setup` unprivileged and import preflight/config with `always`. Roles use static imports and conditionals, with no meta role dependencies, so prerequisites are encoded in task order. Tagged selection skips producers, such as storage, shared directories or MQTT credentials. Calls such as `findmnt`, `blkid` and runtime queries use argv and usually report unchanged. Read-only probes marked `check_mode: false` still run in check mode, while file generation and storage directory creation are skipped, so check-mode requirements differ on a fresh node.
+
+## Role-by-role review
+
+| Role | Engineering assessment |
+| --- | --- |
+| base | Apt state present and module-driven hostname/time/locale converge. Host line replacement can discard existing aliases on the matching line. Disabling time sync skips management and does not stop an already-enabled daemon. Package cache refresh and cloud-init hostname reconciliation require host checks. |
+| storage | Module-based UUID mount and empty-directory guard are worthwhile. Mount identity and path validation should be identical everywhere. Normalize parent/mount paths and validate find errors before accepting empty. Metadata conflicts with Samba each rerun. No rollback after fstab or mount mutation. |
+| security | Uses modules and staged SSH syntax check. Full sshd check happens after drop-in write. SSH reload may be flushed by Docker mid-play. UFW appends allowed state but lacks removal bookkeeping. Disabling auto-update timers is explicit; disabling the role skips all cleanup. |
+| docker | APT service auto-start suppression, deb822 signed-by and dockerd validation are solid. Existing /var/lib data fails preflight. containerd file is fully overwritten, version-2 TOML acceptance and package unit dependencies need Ubuntu tests. Handler execution is declaration order, including daemon reload, containerd and socket before Docker. Socket restart on a running service and shared workload disruption are conditional risks. |
+| tailscale | Enable/start converges, status lookup tolerates errors and parsing is conditional. Login is manual. Repository URLs and package versions are unpinned, and role toggle leaves prior enrollment/service in place. |
+| samba | Validates mount and leaf paths, uses dedicated locked OS account, package-start suppression, testparm and guarded unit. User/group names can collide with existing local identities. No child symlink/ownership check for each named shared folder. Firewall condition differs from Cockpit/HA. |
+| cockpit | Socket health eventually retries; certificate verification disabled in local probe. No config validator before write. Existing wildcard listener and firewall state can persist after disabling role. |
+| backup | Checks schedule, mounted UUID and password on enabled timer. Uses validated Bash template and restrictive systemd settings. Sources and destination overlap not checked. Unit restart and timer state can diverge after a later task failure. |
+| services_common | Strong leaf checks and fixed path asserts. Optional architecture constrained to two compulsory apps. Missing common directory when only consumer tags run degrades partial deployment. |
+| mosquitto | Fixed numeric IDs, existing credential checks, secrets generated once and protected with no_log where values flow. Password and state are two atomic writes without a transaction; next run detects discrepancy. Digest changes do not reload manual stack automatically. Helper pulls a mutable image if missing and hides diagnostics. |
+| homeassistant | Create-once protects configuration content and requires broker credential. New templates do not migrate existing files. First-run config validation is absent; Just check needs a live container. |
+| zigbee2mqtt | Verifies serial link resolves to character device, refuses reseeding over nonempty data, reapplies permissions and renders secret. Assertions lock adapter and versioned shape to ecosystem. No active teardown through playbook. |
+| services_deploy | All stages are present in worktree. No entry-point integration. Check mode skips environment validation, disable and reconciliation. Pure role parser pass does not check merge, Docker behavior or name collisions. |
+
+Core 2.21.7 and local collections parsed successfully. Offline production lint passed after redirecting caches. No definitive deprecated module failure was observed. The cryptography constraint in pyproject documents an existing compatibility workaround. Unpinned collections, project interpreter vs host interpreter, check mode, platform package behavior and feature gates remain integration work. Consolidate guards and separate platform roles, optional modules and the application reconciliation boundary. Keep Ansible's module-first approach and add explicit package/service/schema migration ownership.
+
+[ansible/ansible.cfg:1-18](../../../ansible/ansible.cfg#L1-L18) · [ansible/playbooks/bootstrap.yaml:2-23](../../../ansible/playbooks/bootstrap.yaml#L2-L23) · [ansible/playbooks/deploy.yaml:2-30](../../../ansible/playbooks/deploy.yaml#L2-L30) · [ansible/playbooks/tasks/provisioning.yaml:2-53](../../../ansible/playbooks/tasks/provisioning.yaml#L2-L53) · [ansible/roles/docker/handlers/main.yaml:2-19](../../../ansible/roles/docker/handlers/main.yaml#L2-L19) · [ansible/roles/samba/tasks/service.yaml:2-24](../../../ansible/roles/samba/tasks/service.yaml#L2-L24) · [ansible/roles/backup/tasks/service.yaml:2-26](../../../ansible/roles/backup/tasks/service.yaml#L2-L26)

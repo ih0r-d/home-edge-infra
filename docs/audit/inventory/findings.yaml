@@ -1,0 +1,497 @@
+schema_version: 1
+inventory: findings
+scope: working_tree_at_1ac4bde
+records:
+- id: DEP-01
+  severity: HIGH
+  category: Deployment
+  classification: CONFIRMED_DEFECT
+  title: Deploy never reconciles containers
+  description: Bootstrap plus deploy on a clean Pi leaves the application containers absent. The working-tree
+    role has no caller and the summary explicitly reports false.
+  technical_impact_and_failure_scenario: Bootstrap plus deploy on a clean Pi leaves the application containers
+    absent. The working-tree role has no caller and the summary explicitly reports false.
+  recommended_remediation: Define a supported reconciliation entry point and report observed state. Avoid
+    wiring the smart-home stack into the future core by default.
+  estimated_effort: M
+  confidence: High
+  runtime_verification: Run clean install and repeat deploy on isolated Pi.
+  evidence:
+  - path: ansible/playbooks/deploy.yaml
+    lines: 23-30
+  - path: ansible/playbooks/tasks/deployment.yaml
+    lines: 2-25
+  - path: ansible/playbooks/tasks/deployment-summary.yaml
+    lines: '20'
+  - path: ansible/roles/services_deploy/tasks/reconcile.yaml
+    lines: 2-20
+- id: CFG-01
+  severity: HIGH
+  category: Configuration
+  classification: CONFIRMED_DEFECT
+  title: Privileged loader bypasses configuration validation
+  description: Playbooks accept a regular file without owner, mode or schema checks. A mistyped key can leave
+    a default active, and an improperly writable file can influence root-managed paths, packages and templates.
+  technical_impact_and_failure_scenario: Playbooks accept a regular file without owner, mode or schema checks.
+    A mistyped key can leave a default active, and an improperly writable file can influence root-managed
+    paths, packages and templates.
+  recommended_remediation: Enforce root-owned non-writable ancestors and a shared strict schema before mutation.
+  estimated_effort: M
+  confidence: High
+  runtime_verification: Test malformed and incorrectly owned fixture against a disposable target.
+  evidence:
+  - path: ansible/playbooks/tasks/configuration.yaml
+    lines: 2-25
+  - path: scripts/validate-config.py
+    lines: 83-108
+  - path: ansible/roles/storage/defaults/main.yaml
+    lines: 6-16
+- id: STO-01
+  severity: HIGH
+  category: Storage
+  classification: CONDITIONAL_RISK
+  title: Weak boundary for storage paths and boot dependencies
+  description: Bootstrap accepts a different mount path even though deployment requires /srv. Host vars can
+    redirect storage child paths, and leaf checks cannot rule out ancestor links, nested mounts or a different
+    device carrying the configured UUID. A mandatory fstab mount can obstruct boot and remote recovery when
+    the disk is absent.
+  technical_impact_and_failure_scenario: Bootstrap accepts a different mount path even though deployment requires
+    /srv. Host vars can redirect storage child paths, and leaf checks cannot rule out ancestor links, nested
+    mounts or a different device carrying the configured UUID. A mandatory fstab mount can obstruct boot and
+    remote recovery when the disk is absent.
+  recommended_remediation: Enforce canonical paths and actual backing device, keep OS boot and SSH reachable,
+    gate each writer by mount identity and test degraded startup.
+  estimated_effort: M
+  confidence: High
+  runtime_verification: Pi cold boots with correct, missing, wrong and late SSD, plus nested mount and root
+    partition fixtures.
+  evidence:
+  - path: ansible/roles/storage/tasks/validate.yaml
+    lines: 2-59
+  - path: ansible/roles/storage/defaults/main.yaml
+    lines: 2-16
+  - path: ansible/roles/storage/tasks/mount.yaml
+    lines: 2-55
+  - path: ansible/playbooks/tasks/deployment-preflight.yaml
+    lines: 2-27
+- id: STO-02
+  severity: MEDIUM
+  category: Storage
+  classification: CONFIRMED_DEFECT
+  title: Bootstrap and Samba disagree on share metadata
+  description: Storage reapplies root:root 0755 to /srv/storage before Samba restores the share owner and
+    2770. A partial or storage-only run can leave SMB unable to write and weaken directory read/traverse controls.
+  technical_impact_and_failure_scenario: Storage reapplies root:root 0755 to /srv/storage before Samba restores
+    the share owner and 2770. A partial or storage-only run can leave SMB unable to write and weaken directory
+    read/traverse controls.
+  recommended_remediation: Give one role ownership of the share directory metadata and test tagged runs.
+  estimated_effort: S
+  confidence: High
+  runtime_verification: Repeat full and storage-only bootstrap and verify effective share access.
+  evidence:
+  - path: ansible/roles/storage/defaults/main.yaml
+    lines: 6-16
+  - path: ansible/roles/storage/tasks/directories.yaml
+    lines: 2-10
+  - path: ansible/roles/samba/tasks/storage.yaml
+    lines: 2-17
+- id: STO-03
+  severity: HIGH
+  category: Storage
+  classification: CONDITIONAL_RISK
+  title: Shared SSD has no workload budgets
+  description: Engine layers, app databases, Samba files and possible local backups compete on one filesystem.
+    Per-container log rotation does not cap aggregate storage. A filled disk can interrupt several services
+    and backup writes at once.
+  technical_impact_and_failure_scenario: Engine layers, app databases, Samba files and possible local backups
+    compete on one filesystem. Per-container log rotation does not cap aggregate storage. A filled disk can
+    interrupt several services and backup writes at once.
+  recommended_remediation: Set data and log budgets, monitor free space and inodes, and keep recovery media
+    off-device.
+  estimated_effort: M
+  confidence: High
+  runtime_verification: Measure actual growth and test pressure on a disposable filesystem.
+  evidence:
+  - path: ansible/roles/storage/defaults/main.yaml
+    lines: 10-16
+  - path: config/defaults/docker.yaml
+    lines: 4-9
+  - path: services/docker-compose.smart-home.yaml
+    lines: 2-10
+  - path: config/defaults/backup.yaml
+    lines: 12-16
+- id: BKP-01
+  severity: HIGH
+  category: Recovery
+  classification: CONFIRMED_DEFECT
+  title: Backup does not provide a recovery lifecycle
+  description: Restic backs up live trees, retention is dry-run and no restore runbook or automation exists.
+    Same-disk repositories are accepted and the default sources omit the release tree, Samba passdb and Tailscale
+    state.
+  technical_impact_and_failure_scenario: Restic backs up live trees, retention is dry-run and no restore runbook
+    or automation exists. Same-disk repositories are accepted and the default sources omit the release tree,
+    Samba passdb and Tailscale state.
+  recommended_remediation: Define off-device storage and separate key custody, application-consistent exports,
+    retention ownership and testable restore with explicit exclusions.
+  estimated_effort: L
+  confidence: High
+  runtime_verification: Restore representative app, permissions and secrets onto spare media and measure RPO/RTO.
+  evidence:
+  - path: config/defaults/backup.yaml
+    lines: 2-16
+  - path: ansible/roles/backup/templates/backup.sh.j2
+    lines: 11-51
+  - path: ansible/roles/backup/templates/backup.service.j2
+    lines: 29-37
+  - path: docs/recovery.md
+- id: SEC-01
+  severity: HIGH
+  category: Security
+  classification: CONFIRMED_DEFECT
+  title: SSH passwords are enabled for an unrestricted source rule
+  description: Host defaults permit SSH passwords and UFW rate-limits TCP 22 from any source. CGNAT does not
+    prevent LAN, tailnet or IPv6 exposure.
+  technical_impact_and_failure_scenario: Host defaults permit SSH passwords and UFW rate-limits TCP 22 from
+    any source. CGNAT does not prevent LAN, tailnet or IPv6 exposure.
+  recommended_remediation: Verify key login and console fallback, disable passwords, and scope management
+    peers using tested ACL and firewall policy.
+  estimated_effort: M
+  confidence: High
+  runtime_verification: Test effective sshd settings and allowed source matrix including IPv6.
+  evidence:
+  - path: config/defaults/security.yaml
+    lines: 2-8
+  - path: ansible/roles/security/templates/sshd.conf.j2
+    lines: 3-18
+  - path: ansible/roles/security/tasks/firewall.yaml
+    lines: 12-25
+- id: SEC-02
+  severity: HIGH
+  category: Security
+  classification: CONDITIONAL_RISK
+  title: Independent Compose publishing can bypass UFW policy
+  description: Docker manages forwarded published traffic independently of host UFW input. Current loopback
+    bindings limit intended reach, but no policy governs future published ports and Tailscale also manages
+    netfilter.
+  technical_impact_and_failure_scenario: Docker manages forwarded published traffic independently of host
+    UFW input. Current loopback bindings limit intended reach, but no policy governs future published ports
+    and Tailscale also manages netfilter.
+  recommended_remediation: Use loopback by default, explicit ingress and backend-compatible forwarding rules
+    with peer tests.
+  estimated_effort: M
+  confidence: High
+  runtime_verification: Test LAN, tailnet, IPv6 and local access under the selected engine backend.
+  evidence:
+  - path: ansible/roles/security/tasks/firewall.yaml
+    lines: 2-25
+  - path: ansible/roles/docker/templates/daemon.json.j2
+    lines: 1-8
+  - path: services/docker-compose.smart-home.yaml
+    lines: 58-62
+  - path: services/docker-compose.smart-home.yaml
+    lines: 115-116
+- id: SEC-03
+  severity: MEDIUM
+  category: Security
+  classification: CONFIRMED_DEFECT
+  title: Firewall skip conditions leave active policy behind
+  description: Samba only checks the firewall boolean, so it can call UFW without security enabled. Empty
+    allowlists and disabled roles skip additions but never remove old grants or stop already enabled services.
+  technical_impact_and_failure_scenario: Samba only checks the firewall boolean, so it can call UFW without
+    security enabled. Empty allowlists and disabled roles skip additions but never remove old grants or stop
+    already enabled services.
+  recommended_remediation: Implement owner-scoped revocation and explicit disable semantics with continued
+    SSH reachability.
+  estimated_effort: M
+  confidence: High
+  runtime_verification: Inspect existing UFW rules and exercise enable, shrink and disable transitions.
+  evidence:
+  - path: ansible/roles/samba/tasks/main.yaml
+    lines: 17-22
+  - path: ansible/roles/samba/tasks/firewall.yaml
+    lines: 2-19
+  - path: ansible/roles/cockpit/tasks/main.yaml
+    lines: 11-18
+  - path: ansible/playbooks/tasks/provisioning.yaml
+    lines: 14-53
+- id: SEC-04
+  severity: MEDIUM
+  category: Security
+  classification: CONDITIONAL_RISK
+  title: MQTT credentials have local process and state exposure
+  description: Healthcheck and metrics pass the password as a process argument. The dormant role publishes
+    fingerprints derived in part from secret files. The generator briefly writes plaintext on SSD and an interrupted
+    process can strand its private directory.
+  technical_impact_and_failure_scenario: Healthcheck and metrics pass the password as a process argument.
+    The dormant role publishes fingerprints derived in part from secret files. The generator briefly writes
+    plaintext on SSD and an interrupted process can strand its private directory.
+  recommended_remediation: Use file-based client auth, secret rotation metadata independent of content, a
+    private transient workspace and targeted tests.
+  estimated_effort: M
+  confidence: High
+  runtime_verification: Validate process visibility and cleanup under service and user identities without
+    printing values.
+  evidence:
+  - path: services/docker-compose.smart-home.yaml
+    lines: 78-95
+  - path: just/mqtt.just
+    lines: 25-31
+  - path: ansible/roles/services_deploy/tasks/fingerprints.yaml
+    lines: 2-78
+  - path: ansible/roles/mosquitto/files/generate-passwords.py
+    lines: 87-126
+- id: APP-01
+  severity: HIGH
+  category: Applications
+  classification: CONFIRMED_DEFECT
+  title: Independent workloads lack an enforced ownership boundary
+  description: The dormant reconciler assumes two compulsory services and deletion is keyed solely by fixed
+    Compose project/service labels. /srv/apps is only a root-owned directory. A collision or global engine
+    restart can impact unrelated workloads.
+  technical_impact_and_failure_scenario: The dormant reconciler assumes two compulsory services and deletion
+    is keyed solely by fixed Compose project/service labels. /srv/apps is only a root-owned directory. A collision
+    or global engine restart can impact unrelated workloads.
+  recommended_remediation: Reserve project IDs and dedicated paths, scope changes by ownership and serialize
+    deploys. Use a separate trust boundary for experiments.
+  estimated_effort: L
+  confidence: High
+  runtime_verification: Prove unrelated native and Compose workloads and their files survive infrastructure
+    upgrades.
+  evidence:
+  - path: ansible/roles/services_deploy/tasks/validate.yaml
+    lines: 2-11
+  - path: ansible/roles/services_deploy/tasks/disabled.yaml
+    lines: 2-29
+  - path: ansible/roles/docker/handlers/main.yaml
+    lines: 6-19
+  - path: ansible/roles/storage/defaults/main.yaml
+    lines: 10-16
+- id: APP-02
+  severity: MEDIUM
+  category: Applications
+  classification: CONFIRMED_DEFECT
+  title: Smart-home configuration drifts and functional dependencies are incomplete
+  description: Home Assistant verifies a credential but never installs MQTT integration configuration. Force-false
+    application configs intentionally preserve live edits, so changed defaults may never take effect. The
+    separate Zigbee YAML has no current reader.
+  technical_impact_and_failure_scenario: Home Assistant verifies a credential but never installs MQTT integration
+    configuration. Force-false application configs intentionally preserve live edits, so changed defaults
+    may never take effect. The separate Zigbee YAML has no current reader.
+  recommended_remediation: Inventory actual retained state during decommissioning. For future modules declare
+    runtime ownership and migration rules per file.
+  estimated_effort: M
+  confidence: High
+  runtime_verification: Compare persisted configuration with rendered desired state, GUI integrations and
+    authenticated message flow.
+  evidence:
+  - path: ansible/roles/homeassistant/tasks/validate.yaml
+    lines: 58-75
+  - path: ansible/roles/homeassistant/tasks/configure.yaml
+    lines: 2-21
+  - path: ansible/roles/homeassistant/templates/configuration.yaml.j2
+    lines: 2-58
+  - path: ansible/roles/zigbee2mqtt/tasks/configure.yaml
+    lines: 2-20
+  - path: services/zigbee2mqtt/configuration.yaml
+    lines: 2-30
+- id: APP-03
+  severity: HIGH
+  category: Lifecycle
+  classification: CONFIRMED_DEFECT
+  title: Reconciliation proposal has no rollback or transaction
+  description: The role rewrites .env, removes disabled containers and runs Compose wait in separate actions.
+    Failure can leave the prior service stopped, some containers recreated or .env describing a failed generation.
+    Override values are written without dotenv escaping and ambient interpolation can differ from intended
+    values.
+  technical_impact_and_failure_scenario: The role rewrites .env, removes disabled containers and runs Compose
+    wait in separate actions. Failure can leave the prior service stopped, some containers recreated or .env
+    describing a failed generation. Override values are written without dotenv escaping and ambient interpolation
+    can differ from intended values.
+  recommended_remediation: Validate a staged configuration with controlled environment and image digests,
+    record the previous release, lock changes and define rollback with application schema policy.
+  estimated_effort: L
+  confidence: High
+  runtime_verification: Inject validation, health and power-loss failures on a disposable deployment and verify
+    recovery.
+  evidence:
+  - path: ansible/roles/services_deploy/tasks/main.yaml
+    lines: 2-25
+  - path: ansible/roles/services_deploy/tasks/environment.yaml
+    lines: 2-26
+  - path: ansible/roles/services_deploy/templates/compose.env.j2
+    lines: 4-22
+  - path: ansible/roles/services_deploy/tasks/reconcile.yaml
+    lines: 2-20
+- id: SUP-01
+  severity: HIGH
+  category: Supply chain
+  classification: CONFIRMED_DEFECT
+  title: Mutable inputs lack release-level verification
+  description: Images use tags, APT packages and Galaxy are unpinned and APT keys fetched without an independent
+    digest. Python lock hashes cover Python distributions only. A rebuild can differ despite identical Git
+    state.
+  technical_impact_and_failure_scenario: Images use tags, APT packages and Galaxy are unpinned and APT keys
+    fetched without an independent digest. Python lock hashes cover Python distributions only. A rebuild can
+    differ despite identical Git state.
+  recommended_remediation: Record image digests, collection versions and artifacts, verified key fingerprints
+    and observed APT version/origin inventory. Add advisory and SBOM checks.
+  estimated_effort: M
+  confidence: High
+  runtime_verification: Resolve ARM64 image digests and fresh-host package manifest in CI.
+  evidence:
+  - path: ansible/requirements.yaml
+    lines: 1-5
+  - path: ansible/roles/docker/tasks/repository.yaml
+    lines: 10-39
+  - path: ansible/roles/tailscale/tasks/repository.yaml
+    lines: 10-37
+  - path: services/docker-compose.smart-home.yaml
+    lines: 19-107
+  - path: uv.lock
+    lines: 1-23
+- id: SUP-02
+  severity: MEDIUM
+  category: Provenance
+  classification: VERIFIED_UPSTREAM
+  title: Removed go2rtc remains a source-level image dependency
+  description: Home Assistant 2026.11.0 builds with AlexxIT/go2rtc 1.9.15. This proves source-level bundling
+    and leaves final artifact contents and runtime activation open. Historical Russia origin is verified for
+    AdGuard and NGINX, which have distinct current ownership/maintenance evidence.
+  technical_impact_and_failure_scenario: Home Assistant 2026.11.0 builds with AlexxIT/go2rtc 1.9.15. This
+    proves source-level bundling and leaves final artifact contents and runtime activation open. Historical
+    Russia origin is verified for AdGuard and NGINX, which have distinct current ownership/maintenance evidence.
+  recommended_remediation: Remove HA from the managed baseline and attest retained image digests. Screen named
+    counterparties before any future use.
+  estimated_effort: M
+  confidence: High
+  runtime_verification: Inspect exact published ARM64 image SBOM and live add-on/config state.
+  evidence:
+  - path: services/docker-compose.smart-home.yaml
+    lines: '19'
+  - path: ansible/roles/homeassistant/templates/configuration.yaml.j2
+    lines: 35-36
+  - path: git@3e2ab17
+  - path: audit/en/supply-chain-audit.md
+- id: SUP-03
+  severity: MEDIUM
+  category: Supply chain
+  classification: VERIFIED_UPSTREAM
+  title: Default Mosquitto tag is in an upstream advisory range
+  description: 2.0.22 is in CVE-2026-126708’s affected range. The vendor documents a specific OpenSSL FIPS
+    combination and short-password condition. Reachability and image crypto configuration are unverified.
+  technical_impact_and_failure_scenario: 2.0.22 is in CVE-2026-126708’s affected range. The vendor documents
+    a specific OpenSSL FIPS combination and short-password condition. Reachability and image crypto configuration
+    are unverified.
+  recommended_remediation: Use a patched and scanned digest if Mosquitto remains. Verify compatibility and
+    authentication with expected policy.
+  estimated_effort: S
+  confidence: High
+  runtime_verification: Check exact ARM64 binary and crypto configuration, then run benign auth acceptance
+    tests.
+  evidence:
+  - path: config/defaults/mosquitto.yaml
+    lines: 2-9
+  - path: services/docker-compose.smart-home.yaml
+    lines: 48-59
+  - path: audit/en/supply-chain-audit.md
+- id: OPS-01
+  severity: HIGH
+  category: Operations
+  classification: CONFIRMED_DEFECT
+  title: Installation, updates, diagnostics and CI are placeholders
+  description: Empty scripts, workflows and runbooks leave no supported onboarding from Ubuntu, release integrity,
+    end-to-end tests, rollback or diagnostic bundle. The dev shell interface can sync dependencies implicitly
+    through uv.
+  technical_impact_and_failure_scenario: Empty scripts, workflows and runbooks leave no supported onboarding
+    from Ubuntu, release integrity, end-to-end tests, rollback or diagnostic bundle. The dev shell interface
+    can sync dependencies implicitly through uv.
+  recommended_remediation: Provide a local versioned installation and updates, curated read-only diagnostics
+    and staged CI gates.
+  estimated_effort: L
+  confidence: High
+  runtime_verification: Complete offline/update failure/rollback exercises and release verification on Pi.
+  evidence:
+  - path: install.sh
+  - path: scripts/update.sh
+  - path: scripts/doctor.sh
+  - path: .github/workflows/validate.yaml
+  - path: .github/workflows/release.yaml
+  - path: just/setup.just
+    lines: 4-12
+  - path: just/infrastructure.just
+    lines: 4-17
+- id: ANS-01
+  severity: MEDIUM
+  category: Ansible
+  classification: CONDITIONAL_RISK
+  title: Check mode and tagged runs have incomplete prerequisites
+  description: Always-tagged preflights query live Docker and storage in check mode and some mutations are
+    entirely skipped. Role tags can select credential consumers without their producers. Handler flushes affect
+    pending handlers across roles.
+  technical_impact_and_failure_scenario: Always-tagged preflights query live Docker and storage in check mode
+    and some mutations are entirely skipped. Role tags can select credential consumers without their producers.
+    Handler flushes affect pending handlers across roles.
+  recommended_remediation: Document supported modes, validate prerequisite order, and test fresh/tagged/check
+    execution separately.
+  estimated_effort: M
+  confidence: High
+  runtime_verification: Run isolated cold/hot validation with selective tags and inspect notifications.
+  evidence:
+  - path: ansible/playbooks/deploy.yaml
+    lines: 7-21
+  - path: ansible/playbooks/tasks/deployment-preflight.yaml
+    lines: 10-65
+  - path: ansible/roles/storage/tasks/directories.yaml
+    lines: 2-10
+  - path: ansible/roles/docker/tasks/service.yaml
+    lines: 2-10
+  - path: ansible/roles/homeassistant/tasks/validate.yaml
+    lines: 58-75
+- id: NET-01
+  severity: MEDIUM
+  category: Network
+  classification: CONDITIONAL_RISK
+  title: Management boundaries rely on external policy and implicit listeners
+  description: Tailscale pairing is manual and no ACL is delivered. Cockpit binds by port on all suitable
+    addresses and local health accepts any certificate. Samba binds independently of UFW CIDRs and no encryption
+    requirement is set.
+  technical_impact_and_failure_scenario: Tailscale pairing is manual and no ACL is delivered. Cockpit binds
+    by port on all suitable addresses and local health accepts any certificate. Samba binds independently
+    of UFW CIDRs and no encryption requirement is set.
+  recommended_remediation: Define tailnet grants and explicit listeners, trusted TLS for Cockpit, and SMB
+    signing/encryption according to access policy.
+  estimated_effort: M
+  confidence: High
+  runtime_verification: Test effective listeners, cert trust and off-LAN reachability with two peer roles.
+  evidence:
+  - path: just/network.just
+    lines: 4-8
+  - path: ansible/roles/cockpit/templates/listen.conf.j2
+    lines: 1-3
+  - path: ansible/roles/cockpit/tasks/service.yaml
+    lines: 20-31
+  - path: ansible/roles/samba/templates/smb.conf.j2
+    lines: 3-17
+- id: ANS-02
+  severity: MEDIUM
+  category: Ansible
+  classification: CONDITIONAL_RISK
+  title: Runtime restarts and metadata changes affect installed services
+  description: Handler changes restart containerd, Docker socket and Docker daemon globally. Configs are installed
+    before final health probes and bootstrap has no rollback. Existing integration data may require explicit
+    migration.
+  technical_impact_and_failure_scenario: Handler changes restart containerd, Docker socket and Docker daemon
+    globally. Configs are installed before final health probes and bootstrap has no rollback. Existing integration
+    data may require explicit migration.
+  recommended_remediation: Define maintenance scope, capture previous configurations, stage validation and
+    test package service ordering and restarts.
+  estimated_effort: M
+  confidence: High
+  runtime_verification: Observe Ubuntu package unit graph, workload interruption and restart recovery.
+  evidence:
+  - path: ansible/roles/docker/handlers/main.yaml
+    lines: 2-19
+  - path: ansible/roles/docker/tasks/service.yaml
+    lines: 2-45
+  - path: ansible/roles/docker/tasks/validate.yaml
+    lines: 32-58

@@ -1,0 +1,21 @@
+flowchart LR
+  Outside[LAN and CGNAT tailnet peers] --> Pi
+  subgraph Pi[Single ARM64 Pi · runtime unverified]
+    subgraph OS[Ubuntu 24.04 · microSD]
+      Ansible[Local controller and sudo]
+      Host[Native systemd services and sockets]
+      Docker[Rootful Docker and containerd]
+      Ansible --> Host
+      Ansible --> Docker
+    end
+    subgraph SSD[ext4 SSD at /srv]
+      Engine[Docker and containerd roots]
+      Data[Service binds, personal share and apps directory]
+    end
+    Docker --> Engine
+    Docker -. manual Compose .-> HA[Host-network Home Assistant]
+    Docker -. manual Compose .-> MQ[Mosquitto and optional Zigbee2MQTT]
+    HA --> Data
+    MQ --> Data
+    Host --> Data
+  end

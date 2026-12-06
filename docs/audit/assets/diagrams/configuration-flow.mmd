@@ -1,0 +1,16 @@
+flowchart TD
+  R[Role defaults] --> A[Ansible variable resolution]
+  D[Repository config/defaults] --> A
+  H[Operator host config] --> A
+  E[Extra vars · highest precedence] --> A
+  V[Read-only Python validator] --> D
+  V --> X[Example and explicit override arguments]
+  H -. validator not called by playbooks .-> V
+  A --> T[Role asserts and templates]
+  T --> U[Managed OS and service state]
+  T --> I[Initialize-once application YAMLS]
+  T --> S[Credential files and Mosquitto database]
+  T -. dormant renderer .-> ENV[Compose .env]
+  ENV --> CO[Compose interpolation]
+  AM[Ambient process environment] --> CO
+  CO --> Def[Manual Compose model · runtime unverified]

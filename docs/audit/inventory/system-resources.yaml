@@ -1,0 +1,260 @@
+schema_version: 1
+inventory: system-resources
+scope: working_tree_at_1ac4bde
+records:
+- id: repositories
+  kind: host_resource_group
+  expected: Ubuntu Noble repositories are inherited. docker.sources uses stable/noble arm64 with docker.asc.
+    tailscale.sources uses stable/noble main with tailscale.gpg. HTTPS downloads have no independent fingerprints
+    pinned.
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: ansible/roles/docker/tasks/repository.yaml
+    lines: 10-39
+  - path: ansible/roles/tailscale/tasks/repository.yaml
+    lines: 10-37
+- id: identities
+  kind: host_resource_group
+  expected: Bootstrap/deploy uses sudo root, local operator preexists. Samba adds home-storage user/group
+    with dynamic system UID/GID, no homedir and locked Unix password; SMB credential separate. MQTT numeric
+    UID:GID 1883:1883 without a managed OS account. Docker group is package-provided and effectively privileged;
+    no members assigned. HA and Zigbee inherit image users. Cockpit uses host PAM.
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: ansible/inventory.yaml
+    lines: 2-8
+  - path: ansible/ansible.cfg
+    lines: 14-18
+  - path: ansible/roles/samba/tasks/users.yaml
+    lines: 2-16
+  - path: services/docker-compose.smart-home.yaml
+    lines: 48-54
+  - path: ansible/roles/cockpit/tasks/service.yaml
+    lines: 33-38
+- id: systemd
+  kind: host_resource_group
+  expected: Enable systemd-timesyncd.service, ssh.service, containerd.service, docker.service, docker.socket,
+    tailscaled.service, smbd.service and cockpit.socket where roles apply. nmbd.service is stopped and disabled
+    by Samba. cockpit.service is package socket-activated. Ubuntu may independently activate ssh.socket and
+    package auxiliaries. apt-daily.timer and apt-daily-upgrade.timer default enabled. home-pi-backup.service
+    is oneshot; optional timer defaults off, 03:00 local wall clock, persistent with 300 s jitter.
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: ansible/playbooks/tasks/provisioning.yaml
+    lines: 2-53
+  - path: ansible/roles/security/tasks/updates.yaml
+    lines: 18-25
+  - path: ansible/roles/samba/tasks/service.yaml
+    lines: 2-15
+  - path: ansible/roles/backup/templates/backup.timer.j2
+    lines: 3-13
+- id: overrides
+  kind: host_resource_group
+  expected: storage.conf for containerd.service, docker.service, docker.socket and smbd.service. storage-guard.conf
+    adds UUID prestart to daemons, Samba embeds equivalent in its storage.conf. cockpit.socket listen.conf
+    replaces ListenStream.
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: ansible/roles/docker/tasks/configure.yaml
+    lines: 45-81
+  - path: ansible/roles/samba/templates/storage.conf.j2
+    lines: 1-6
+  - path: ansible/roles/cockpit/templates/listen.conf.j2
+    lines: 1-3
+- id: mount
+  kind: host_resource_group
+  expected: /srv from configured ext4 UUID, defaults,noatime, fstab dump 0 and fsck pass 2. Docker and containerd
+    roots are SSD; containerd state is /run/containerd. Deployment verifies DockerRootDir but not live containerd
+    root.
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: ansible/roles/storage/defaults/main.yaml
+    lines: 2-16
+  - path: ansible/roles/storage/tasks/mount.yaml
+    lines: 27-55
+  - path: ansible/roles/docker/templates/containerd.toml.j2
+    lines: 1-4
+  - path: ansible/playbooks/tasks/deployment-preflight.yaml
+    lines: 42-56
+- id: firewall
+  kind: host_resource_group
+  expected: Default deny incoming, allow outgoing, low logging, limit TCP 22 from any source. Allow listed
+    LAN CIDRs and tailscale0 TCP for 445, 8123 and 9090 under role conditions. CIDRs default empty. Existing
+    grants persist. No explicit MQTT/Zigbee rule, engine defines published ports.
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: ansible/roles/security/tasks/firewall.yaml
+    lines: 2-25
+  - path: ansible/roles/samba/tasks/firewall.yaml
+    lines: 2-19
+  - path: ansible/roles/cockpit/tasks/firewall.yaml
+    lines: 2-19
+  - path: ansible/roles/homeassistant/tasks/firewall.yaml
+    lines: 2-20
+- id: interfaces
+  kind: host_resource_group
+  expected: Physical LAN link name and IPv6 are unspecified. lo supports loopback publishes. tailscale0 expected
+    after enrollment; default incoming UDP behavior and relay connections are package/control-plane dependent.
+    Docker creates bridge devices and forwarding rules at runtime. No router rule, subnet routes, exit node
+    or Tailscale SSH managed.
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: just/network.just
+    lines: 4-9
+  - path: ansible/roles/docker/templates/daemon.json.j2
+    lines: 1-8
+  - path: services/docker-compose.yaml
+    lines: 7-10
+- id: listeners
+  kind: host_resource_group
+  expected: 22/tcp SSH expected on host interfaces, 445/tcp Samba bound by package config, 9090/tcp Cockpit
+    HTTPS wildcard. HA 8123/tcp on host if started, discovery protocols may add UDP listeners at runtime.
+    MQTT 127.0.0.1:1883/tcp published to bridge listener 1883, Zigbee optional 127.0.0.1:8080/tcp to 8080.
+    Docker socket Unix only in declared config. No camera listener declared now.
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: ansible/roles/security/templates/sshd.conf.j2
+    lines: 3-18
+  - path: ansible/roles/cockpit/templates/listen.conf.j2
+    lines: 1-3
+  - path: ansible/roles/samba/templates/smb.conf.j2
+    lines: 8-14
+  - path: services/docker-compose.smart-home.yaml
+    lines: 15-145
+- id: containers
+  kind: host_resource_group
+  expected: Compose project home-pi-infra. HA ghcr.io/home-assistant/home-assistant:2026.11.0, host network,
+    writable /config. Mosquitto eclipse-mosquitto:2.0.22, home-pi-smart-home bridge, read-only /mosquitto/config,
+    writable /mosquitto/data and /run/secrets/mqtt_healthcheck_password. Zigbee ghcr.io/koenkk/zigbee2mqtt:2.6.3,
+    zigbee profile, same bridge, writable /app/data and serial device /dev/zigbee. No declared named volumes.
+    Temporary password helper uses Mosquitto image with no network and private /work bind.
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: services/docker-compose.yaml
+    lines: 2-10
+  - path: services/docker-compose.smart-home.yaml
+    lines: 15-149
+  - path: ansible/roles/mosquitto/files/generate-passwords.py
+    lines: 106-126
+- id: environment
+  kind: host_resource_group
+  expected: Compose interpolation reads TZ, STORAGE_SERVICES_DIR, INFRA_SECRETS_DIR, DOCKER_LOG_MAX_SIZE,
+    DOCKER_LOG_MAX_FILES, HOMEASSISTANT_VERSION, MOSQUITTO_VERSION, ZIGBEE2MQTT_VERSION, ZIGBEE2MQTT_FRONTEND_PORT,
+    ZIGBEE2MQTT_SERIAL_DEVICE, MOSQUITTO_CONFIG_FINGERPRINT, ZIGBEE2MQTT_CONFIG_FINGERPRINT and COMPOSE_PROFILES.
+    Only TZ explicitly injected into all service containers. Restic unit supplies RESTIC_REPOSITORY, RESTIC_PASSWORD_FILE
+    and RESTIC_CACHE_DIR. Operational shell may affect Docker context, project and profile.
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: ansible/roles/services_deploy/templates/compose.env.j2
+    lines: 4-22
+  - path: services/.env.example
+    lines: 1-16
+  - path: services/docker-compose.smart-home.yaml
+    lines: 2-13
+  - path: ansible/roles/backup/templates/backup.env.j2
+    lines: 3-5
+- id: apt-base
+  kind: apt_package_group
+  packages:
+  - ca-certificates
+  - curl
+  - wget
+  - git
+  - jq
+  - unzip
+  - rsync
+  - htop
+  - tree
+  - nano
+  - vim
+  - locales
+  - bash-completion
+  - dnsutils
+  - iproute2
+  - iputils-ping
+  - lsof
+  - usbutils
+  - pciutils
+  - smartmontools
+  - systemd-timesyncd
+  version_policy: state present, versions from host repositories
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: ansible/roles/base/defaults/main.yaml
+    lines: 4-25
+- id: apt-security
+  kind: apt_package_group
+  packages:
+  - openssh-server
+  - ufw
+  - unattended-upgrades
+  version_policy: state present, versions from host repositories
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: ansible/roles/security/defaults/main.yaml
+    lines: 4-7
+- id: apt-docker
+  kind: apt_package_group
+  packages:
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
+  - docker-buildx-plugin
+  - docker-compose-plugin
+  version_policy: state present, versions from host repositories
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: ansible/roles/docker/defaults/main.yaml
+    lines: 11-16
+- id: apt-tailscale
+  kind: apt_package_group
+  packages:
+  - tailscale
+  version_policy: state present, versions from host repositories
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: ansible/roles/tailscale/defaults/main.yaml
+    lines: 9-10
+- id: apt-samba
+  kind: apt_package_group
+  packages:
+  - samba
+  - smbclient
+  version_policy: state present, versions from host repositories
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: ansible/roles/samba/defaults/main.yaml
+    lines: 4-6
+- id: apt-cockpit
+  kind: apt_package_group
+  packages:
+  - cockpit
+  - cockpit-system
+  - cockpit-storaged
+  - cockpit-networkmanager
+  - cockpit-packagekit
+  version_policy: state present, versions from host repositories
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: ansible/roles/cockpit/defaults/main.yaml
+    lines: 4-9
+- id: apt-backup
+  kind: apt_package_group
+  packages:
+  - restic
+  version_policy: state present, versions from host repositories
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: ansible/roles/backup/defaults/main.yaml
+    lines: 4-5
+- id: apt-repository-support
+  kind: apt_package_group
+  packages:
+  - python3-debian
+  version_policy: state present, versions from host repositories
+  runtime_verification: UNVERIFIED
+  evidence:
+  - path: ansible/roles/docker/tasks/repository.yaml
+    lines: 18-23
+  - path: ansible/roles/tailscale/tasks/repository.yaml
+    lines: 18-23

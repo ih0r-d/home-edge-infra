@@ -1,0 +1,17 @@
+# Аудит безпеки
+
+[Зміст аудиту](README.md) · [English](../en/security-audit.md)
+
+## Керування доступом
+
+SSH вимикає root і порожні паролі, дозволяє ключі й обмежує частоту TCP 22, але типово дозволяє пароль зі всіх джерел. Перевірити ефективні параметри OpenSSH, старі drop-in, Match, cloud-init, PAM, authorized keys і socket Ubuntu. Роль security не створює оператора та не керує ключами й sudoers. Доступ SSH і членство групи Docker чи сокет мають окремі межі довіри. TCP forwarding залежить від SSH і політики, його потрібно перевірити перед використанням для доступу до застосунків.
+
+UFW типово забороняє вхідні з дозволами сервісів і tailnet, відкликання немає. Опубліковані порти Docker використовують окреме переспрямування й NAT. У старих версіях документовано доступ із того ж L2 до localhost publish. Перевірити backend, IPv6, netfilter, гранти Tailscale й облікові записи. CGNAT змінює WAN-доступність, але не ізолює LAN. Cockpit використовує host-акаунти й вимагає HTTPS за конфігом, життєвого циклу сертифікатів немає. Локальний probe пропускає перевірку. Samba не дозволяє guest і старі протоколи, має окремий пароль SMB, політику шифрування не задано. HA HTTP і слухач MQTT не мають налаштованого власного TLS.
+
+## Секрети й цілісність
+
+MQTT використовує файли root і ACL. Шаблон секрету Zigbee має diff false і no_log. Пароль healthcheck передається через bind, але потрапляє в argv клієнта. Локальний rootful Docker привілейований і збільшує вплив шкідливого образу. Відбитки й тимчасовий відкритий текст потребують захисту. Батьківські каталоги конфігурації й checkout мають бути під контролем root, бо шаблони, обробка посилань і шляхи supervisor перетворюють змінені файли на привілейовані вхідні дані. Права конфігурації вузла не перевіряються. Compose .env зберігає шляхи й відбитки та може перезаписуватися непідключеною роллю. Перевірка файла й атомарна заміна зменшують ризик, але не дають транзакції чи захисту від гонок. Restic копіює більшість секретів у зашифровані знімки та виключає пароль сховища. Пароль потребує окремого збереження. Середовище й логи можуть розкрити дані про репозиторій. Засобів перевірки цілісності installer/updater немає. APT використовує signed-by, але початкова довіра до ключа спирається на HTTPS і розповсюдження виробника. Хеші Python не охоплюють Galaxy чи системні пакети.
+
+Перевірка імен файлів в історії доступних refs не виявила поширених шляхів облікових даних. Ignore знижує ризик, але не охоплює довільні імена, зокрема config.yaml і деякі генеровані секрети. Повний скан секретів і приватних даних у кешах редактора та залежностей не проводився. Значень секретів у звіті немає. Пріоритети в [SEC-01–SEC-04, CFG-01, NET-01 та SUP-01](findings-register.md). [Firewall Docker](https://docs.docker.com/engine/network/packet-filtering-firewalls/) · [Публікація Docker на localhost](https://docs.docker.com/engine/network/port-publishing/)
+
+[config/defaults/security.yaml:2-8](../../../config/defaults/security.yaml#L2-L8) · [ansible/roles/security/templates/sshd.conf.j2:3-18](../../../ansible/roles/security/templates/sshd.conf.j2#L3-L18) · [ansible/roles/security/tasks/ssh.yaml:16-39](../../../ansible/roles/security/tasks/ssh.yaml#L16-L39) · [ansible/roles/cockpit/tasks/service.yaml:20-31](../../../ansible/roles/cockpit/tasks/service.yaml#L20-L31) · [ansible/roles/backup/templates/backup.service.j2:10-37](../../../ansible/roles/backup/templates/backup.service.j2#L10-L37) · [.gitignore:1-43](../../../.gitignore#L1-L43)

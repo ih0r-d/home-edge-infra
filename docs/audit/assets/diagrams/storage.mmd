@@ -1,0 +1,20 @@
+flowchart LR
+  subgraph SD[System microSD]
+    E[/etc configuration and secrets/]
+    L[/var/log and Restic cache/]
+  end
+  subgraph SSD[Expected SSD · /srv]
+    R[Engine roots]
+    S[Service config and data]
+    P[Personal share]
+    A[Apps directory placeholder]
+    B[Backups directory placeholder]
+  end
+  M[UUID fstab and unit guards] --> SSD
+  E --> BK[Optional Restic live-file backup]
+  S --> BK
+  P --> BK
+  A --> BK
+  BK --> OUT[Operator-selected repository]
+  BK -. proposed default .-> OFF[Off-device immutable or offline copy]
+  R -. rebuild and separately export chosen volumes .-> OFF

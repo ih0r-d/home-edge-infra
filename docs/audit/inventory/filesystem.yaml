@@ -1,0 +1,1502 @@
+schema_version: 1
+inventory: filesystem
+scope: working_tree_at_1ac4bde
+records:
+- id: FS-001
+  path: /opt/home-pi-infra
+  kind: directory
+  classification:
+  - PLANNED
+  owner: —
+  group: see_owner_or_OS
+  permissions: —
+  storage_device: system
+  creation_condition: none
+  purpose_and_update: Release location declared only
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: 'no'
+  sensitive: false
+  evidence:
+  - path: config/defaults/infrastructure.yaml
+    lines: 2-5
+- id: FS-002
+  path: /opt/home-pi-infra/services/.env
+  kind: file
+  classification:
+  - PLANNED
+  - OPTIONAL
+  owner: root
+  group: root
+  permissions: '0644'
+  storage_device: checkout device
+  creation_condition: manual role integration
+  purpose_and_update: Replaced before Compose validation, checkout-relative path shown under planned /opt
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild
+  sensitive: false
+  evidence:
+  - path: ansible/roles/services_deploy/defaults/main.yaml
+    lines: 2-12
+  - path: ansible/roles/services_deploy/tasks/environment.yaml
+    lines: 2-26
+- id: FS-003
+  path: /etc/hostname
+  kind: file
+  classification:
+  - ANSIBLE_MANAGED
+  owner: module/OS
+  group: see_owner_or_OS
+  permissions: OS
+  storage_device: system
+  creation_condition: base
+  purpose_and_update: Hostname via systemd
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: record
+  sensitive: false
+  evidence:
+  - path: ansible/roles/base/tasks/hostname.yaml
+    lines: 2-5
+- id: FS-004
+  path: /etc/hosts
+  kind: file
+  classification:
+  - ANSIBLE_MANAGED
+  owner: preserved
+  group: see_owner_or_OS
+  permissions: preserved
+  storage_device: system
+  creation_condition: base
+  purpose_and_update: Replace matching local hostname line
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: record
+  sensitive: false
+  evidence:
+  - path: ansible/roles/base/tasks/hostname.yaml
+    lines: 7-12
+- id: FS-005
+  path: /etc/localtime
+  kind: symlink
+  classification:
+  - ANSIBLE_MANAGED
+  owner: module/OS
+  group: see_owner_or_OS
+  permissions: OS
+  storage_device: system
+  creation_condition: base
+  purpose_and_update: Timezone link managed by timezone tooling
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild
+  sensitive: false
+  evidence:
+  - path: ansible/roles/base/tasks/timezone.yaml
+    lines: 2-4
+- id: FS-006
+  path: /etc/timezone
+  kind: file
+  classification:
+  - RUNTIME_GENERATED
+  owner: OS
+  group: see_owner_or_OS
+  permissions: OS
+  storage_device: system
+  creation_condition: base, OS dependent
+  purpose_and_update: Timezone compatibility file where tooling uses it
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild
+  sensitive: false
+  evidence:
+  - path: ansible/roles/base/tasks/timezone.yaml
+    lines: 2-4
+- id: FS-007
+  path: /etc/locale.gen
+  kind: file
+  classification:
+  - ANSIBLE_MANAGED
+  owner: module/OS
+  group: see_owner_or_OS
+  permissions: OS
+  storage_device: system
+  creation_condition: base, OS dependent
+  purpose_and_update: Locale generation selection
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild
+  sensitive: false
+  evidence:
+  - path: ansible/roles/base/tasks/locale.yaml
+    lines: 2-5
+- id: FS-008
+  path: /etc/default/locale
+  kind: file
+  classification:
+  - ANSIBLE_MANAGED
+  owner: root
+  group: root
+  permissions: '0644'
+  storage_device: system
+  creation_condition: base
+  purpose_and_update: LANG line
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild
+  sensitive: false
+  evidence:
+  - path: ansible/roles/base/tasks/locale.yaml
+    lines: 7-15
+- id: FS-009
+  path: /etc/fstab
+  kind: file
+  classification:
+  - ANSIBLE_MANAGED
+  owner: module/OS
+  group: see_owner_or_OS
+  permissions: OS
+  storage_device: system
+  creation_condition: storage
+  purpose_and_update: Persistent UUID mount entry, no formatting
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: record
+  sensitive: false
+  evidence:
+  - path: ansible/roles/storage/tasks/mount.yaml
+    lines: 27-35
+- id: FS-010
+  path: /etc/apt/keyrings
+  kind: directory
+  classification:
+  - ANSIBLE_MANAGED
+  owner: root
+  group: root
+  permissions: '0755'
+  storage_device: system
+  creation_condition: Docker or Tailscale
+  purpose_and_update: Key directory, metadata reapplied
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild
+  sensitive: false
+  evidence:
+  - path: ansible/roles/docker/tasks/repository.yaml
+    lines: 2-8
+  - path: ansible/roles/tailscale/tasks/repository.yaml
+    lines: 2-8
+- id: FS-011
+  path: /etc/apt/keyrings/docker.asc
+  kind: file
+  classification:
+  - ANSIBLE_MANAGED
+  owner: root
+  group: root
+  permissions: '0644'
+  storage_device: system
+  creation_condition: Docker
+  purpose_and_update: Downloaded repository key
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: record
+  sensitive: false
+  evidence:
+  - path: ansible/roles/docker/tasks/repository.yaml
+    lines: 10-16
+- id: FS-012
+  path: /etc/apt/keyrings/tailscale.gpg
+  kind: file
+  classification:
+  - ANSIBLE_MANAGED
+  - OPTIONAL
+  owner: root
+  group: root
+  permissions: '0644'
+  storage_device: system
+  creation_condition: Tailscale
+  purpose_and_update: Downloaded repository key
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: record
+  sensitive: false
+  evidence:
+  - path: ansible/roles/tailscale/tasks/repository.yaml
+    lines: 10-16
+- id: FS-013
+  path: /etc/apt/sources.list.d/docker.sources
+  kind: file
+  classification:
+  - ANSIBLE_MANAGED
+  owner: module root
+  group: see_owner_or_OS
+  permissions: '0644'
+  storage_device: system
+  creation_condition: Docker
+  purpose_and_update: deb822 stable Noble arm64, signed-by keyring
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild
+  sensitive: false
+  evidence:
+  - path: ansible/roles/docker/tasks/repository.yaml
+    lines: 25-40
+- id: FS-014
+  path: /etc/apt/sources.list.d/tailscale.sources
+  kind: file
+  classification:
+  - ANSIBLE_MANAGED
+  - OPTIONAL
+  owner: module root
+  group: see_owner_or_OS
+  permissions: '0644'
+  storage_device: system
+  creation_condition: Tailscale
+  purpose_and_update: deb822 Noble main, signed-by keyring
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild
+  sensitive: false
+  evidence:
+  - path: ansible/roles/tailscale/tasks/repository.yaml
+    lines: 25-38
+- id: FS-015
+  path: /etc/apt/apt.conf.d/99-home-pi-{unattended-upgrades,auto-upgrades}
+  kind: file
+  classification:
+  - ANSIBLE_MANAGED
+  - OPTIONAL
+  owner: root
+  group: root
+  permissions: '0644'
+  storage_device: system
+  creation_condition: security
+  purpose_and_update: Two rendered APT policy files, including disabled timer configuration
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild
+  sensitive: false
+  evidence:
+  - path: ansible/roles/security/tasks/updates.yaml
+    lines: 2-25
+- id: FS-016
+  path: /etc/ssh/sshd_config.d
+  kind: directory
+  classification:
+  - ANSIBLE_MANAGED
+  - OPTIONAL
+  owner: root
+  group: root
+  permissions: '0755'
+  storage_device: system
+  creation_condition: security
+  purpose_and_update: Drop-in directory
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild
+  sensitive: false
+  evidence:
+  - path: ansible/roles/security/tasks/ssh.yaml
+    lines: 8-14
+- id: FS-017
+  path: /etc/ssh/sshd_config.d/00-home-pi-infra.conf
+  kind: file
+  classification:
+  - ANSIBLE_MANAGED
+  - OPTIONAL
+  owner: root
+  group: root
+  permissions: '0644'
+  storage_device: system
+  creation_condition: security
+  purpose_and_update: Replaced after temporary validation, local backup on change
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: record
+  sensitive: false
+  evidence:
+  - path: ansible/roles/security/tasks/ssh.yaml
+    lines: 16-33
+- id: FS-018
+  path: /etc/ufw/{user.rules,user6.rules,ufw.conf}, /etc/default/ufw
+  kind: files
+  classification:
+  - ANSIBLE_MANAGED
+  - OPTIONAL
+  owner: package/module
+  group: see_owner_or_OS
+  permissions: OS
+  storage_device: system
+  creation_condition: firewall and service rules
+  purpose_and_update: UFW writes rules, defaults and enable/log state, exact files depend on backend
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: record
+  sensitive: false
+  evidence:
+  - path: ansible/roles/security/tasks/firewall.yaml
+    lines: 2-25
+  - path: ansible/roles/samba/tasks/firewall.yaml
+    lines: 2-19
+  - path: ansible/roles/cockpit/tasks/firewall.yaml
+    lines: 2-19
+  - path: ansible/roles/homeassistant/tasks/firewall.yaml
+    lines: 2-20
+- id: FS-019
+  path: /etc/{docker,containerd}
+  kind: directories
+  classification:
+  - ANSIBLE_MANAGED
+  owner: root
+  group: root
+  permissions: '0755'
+  storage_device: system
+  creation_condition: Docker
+  purpose_and_update: Render-target directories
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild
+  sensitive: false
+  evidence:
+  - path: ansible/roles/docker/tasks/configure.yaml
+    lines: 2-11
+- id: FS-020
+  path: /etc/docker/daemon.json
+  kind: file
+  classification:
+  - ANSIBLE_MANAGED
+  owner: root
+  group: root
+  permissions: '0644'
+  storage_device: system
+  creation_condition: Docker
+  purpose_and_update: Replaced after dockerd validate, no managed migration
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: record
+  sensitive: false
+  evidence:
+  - path: ansible/roles/docker/tasks/configure.yaml
+    lines: 24-32
+- id: FS-021
+  path: /etc/containerd/config.toml
+  kind: file
+  classification:
+  - ANSIBLE_MANAGED
+  owner: root
+  group: root
+  permissions: '0644'
+  storage_device: system
+  creation_condition: Docker
+  purpose_and_update: Replaced wholesale, no preflight config validator
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: record
+  sensitive: false
+  evidence:
+  - path: ansible/roles/docker/tasks/configure.yaml
+    lines: 34-43
+- id: FS-022
+  path: /etc/systemd/system/{containerd.service,docker.service,docker.socket}.d
+  kind: directories
+  classification:
+  - ANSIBLE_MANAGED
+  owner: root
+  group: root
+  permissions: '0755'
+  storage_device: system
+  creation_condition: Docker
+  purpose_and_update: Storage override directories
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild
+  sensitive: false
+  evidence:
+  - path: ansible/roles/docker/tasks/configure.yaml
+    lines: 45-52
+- id: FS-023
+  path: /etc/systemd/system/{containerd.service,docker.service,docker.socket}.d/storage.conf
+  kind: files
+  classification:
+  - ANSIBLE_MANAGED
+  owner: root
+  group: root
+  permissions: '0644'
+  storage_device: system
+  creation_condition: Docker
+  purpose_and_update: Mount requirements, reapplied
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild
+  sensitive: false
+  evidence:
+  - path: ansible/roles/docker/tasks/configure.yaml
+    lines: 54-66
+- id: FS-024
+  path: /etc/systemd/system/{containerd.service,docker.service}.d/storage-guard.conf
+  kind: files
+  classification:
+  - ANSIBLE_MANAGED
+  owner: root
+  group: root
+  permissions: '0644'
+  storage_device: system
+  creation_condition: Docker
+  purpose_and_update: Pre-start UUID guard
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild
+  sensitive: false
+  evidence:
+  - path: ansible/roles/docker/tasks/configure.yaml
+    lines: 68-81
+- id: FS-025
+  path: /etc/samba/smb.conf
+  kind: file
+  classification:
+  - ANSIBLE_MANAGED
+  - OPTIONAL
+  owner: root
+  group: root
+  permissions: '0644'
+  storage_device: system
+  creation_condition: Samba
+  purpose_and_update: Replaced after testparm, local backup on change
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: record
+  sensitive: false
+  evidence:
+  - path: ansible/roles/samba/tasks/configure.yaml
+    lines: 2-11
+- id: FS-026
+  path: /etc/systemd/system/smbd.service.d
+  kind: directory
+  classification:
+  - ANSIBLE_MANAGED
+  - OPTIONAL
+  owner: root
+  group: root
+  permissions: '0755'
+  storage_device: system
+  creation_condition: Samba
+  purpose_and_update: Drop-in directory
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild
+  sensitive: false
+  evidence:
+  - path: ansible/roles/samba/tasks/configure.yaml
+    lines: 13-19
+- id: FS-027
+  path: /etc/systemd/system/smbd.service.d/storage.conf
+  kind: file
+  classification:
+  - ANSIBLE_MANAGED
+  - OPTIONAL
+  owner: root
+  group: root
+  permissions: '0644'
+  storage_device: system
+  creation_condition: Samba
+  purpose_and_update: Mount dependency and pre-start UUID check
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild
+  sensitive: false
+  evidence:
+  - path: ansible/roles/samba/tasks/configure.yaml
+    lines: 21-30
+  - path: ansible/roles/samba/templates/storage.conf.j2
+    lines: 1-6
+- id: FS-028
+  path: /etc/{passwd,group,shadow,gshadow}
+  kind: files
+  classification:
+  - ANSIBLE_MANAGED
+  - SECRET
+  - OPTIONAL
+  owner: OS
+  group: see_owner_or_OS
+  permissions: OS
+  storage_device: system
+  creation_condition: Samba
+  purpose_and_update: Manage system identity, shadow data is sensitive
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: record IDs
+  sensitive: true
+  evidence:
+  - path: ansible/roles/samba/tasks/users.yaml
+    lines: 2-16
+- id: FS-029
+  path: /etc/cockpit
+  kind: directory
+  classification:
+  - ANSIBLE_MANAGED
+  - OPTIONAL
+  owner: root
+  group: root
+  permissions: '0755'
+  storage_device: system
+  creation_condition: Cockpit
+  purpose_and_update: Config directory
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild
+  sensitive: false
+  evidence:
+  - path: ansible/roles/cockpit/tasks/configure.yaml
+    lines: 2-8
+- id: FS-030
+  path: /etc/cockpit/cockpit.conf
+  kind: file
+  classification:
+  - ANSIBLE_MANAGED
+  - OPTIONAL
+  owner: root
+  group: root
+  permissions: '0644'
+  storage_device: system
+  creation_condition: Cockpit
+  purpose_and_update: Replaced, local backup on change
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: record
+  sensitive: false
+  evidence:
+  - path: ansible/roles/cockpit/tasks/configure.yaml
+    lines: 10-18
+- id: FS-031
+  path: /etc/cockpit/ws-certs.d/*
+  kind: runtime files
+  classification:
+  - RUNTIME_GENERATED
+  - SECRET
+  - OPTIONAL
+  owner: package dependent
+  group: see_owner_or_OS
+  permissions: package dependent
+  storage_device: system
+  creation_condition: Cockpit TLS startup or operator
+  purpose_and_update: Expected package or operator certificate/private key, exact names unverified
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: escrow or reissue
+  sensitive: true
+  evidence:
+  - path: ansible/roles/cockpit/templates/cockpit.conf.j2
+    lines: 3-8
+  - path: ansible/roles/cockpit/tasks/service.yaml
+    lines: 20-31
+- id: FS-032
+  path: /etc/systemd/system/cockpit.socket.d
+  kind: directory
+  classification:
+  - ANSIBLE_MANAGED
+  - OPTIONAL
+  owner: root
+  group: root
+  permissions: '0755'
+  storage_device: system
+  creation_condition: Cockpit
+  purpose_and_update: Socket override directory
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild
+  sensitive: false
+  evidence:
+  - path: ansible/roles/cockpit/tasks/configure.yaml
+    lines: 20-26
+- id: FS-033
+  path: /etc/systemd/system/cockpit.socket.d/listen.conf
+  kind: file
+  classification:
+  - ANSIBLE_MANAGED
+  - OPTIONAL
+  owner: root
+  group: root
+  permissions: '0644'
+  storage_device: system
+  creation_condition: Cockpit
+  purpose_and_update: Replaces socket port
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild
+  sensitive: false
+  evidence:
+  - path: ansible/roles/cockpit/tasks/configure.yaml
+    lines: 28-37
+- id: FS-034
+  path: /etc/systemd/system/*.wants/{apt-daily.timer,apt-daily-upgrade.timer,systemd-timesyncd.service,ssh.service,containerd.service,docker.service,docker.socket,tailscaled.service,smbd.service,cockpit.socket,home-pi-backup.timer}
+  kind: symlinks
+  classification:
+  - ANSIBLE_MANAGED
+  owner: systemd
+  group: see_owner_or_OS
+  permissions: systemd
+  storage_device: system
+  creation_condition: enabled units
+  purpose_and_update: Package-specific enable symlinks, disabled timer links and nmbd links can be removed
+  removal: systemd disable may remove managed links
+  backup: rebuild
+  sensitive: false
+  evidence:
+  - path: ansible/roles/security/tasks/updates.yaml
+    lines: 18-25
+  - path: ansible/roles/docker/tasks/service.yaml
+    lines: 5-10
+  - path: ansible/roles/samba/tasks/service.yaml
+    lines: 2-15
+  - path: ansible/roles/backup/tasks/service.yaml
+    lines: 22-26
+- id: FS-035
+  path: /etc/home-pi-infra
+  kind: directory
+  classification:
+  - ANSIBLE_MANAGED
+  owner: root
+  group: root
+  permissions: 0750 on deploy
+  storage_device: system
+  creation_condition: services_common, or backup parent
+  purpose_and_update: Directory, backup-only implicit parent metadata OS/module dependent
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: record
+  sensitive: false
+  evidence:
+  - path: ansible/roles/services_common/tasks/directories.yaml
+    lines: 2-8
+  - path: ansible/roles/backup/tasks/configure.yaml
+    lines: 2-11
+- id: FS-036
+  path: /etc/home-pi-infra/config.yaml
+  kind: file
+  classification:
+  - USER_MANAGED
+  - SECRET
+  owner: operator, root recommended
+  group: see_owner_or_OS
+  permissions: unconstrained
+  storage_device: system
+  creation_condition: operator supplies before bootstrap
+  purpose_and_update: Optional regular file read on both playbooks, no write by project, may contain repository
+    endpoint credentials
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: required
+  sensitive: true
+  evidence:
+  - path: ansible/playbooks/tasks/configuration.yaml
+    lines: 8-25
+- id: FS-037
+  path: /etc/home-pi-infra/secrets
+  kind: directory
+  classification:
+  - ANSIBLE_MANAGED
+  - SECRET
+  owner: root
+  group: root
+  permissions: '0700'
+  storage_device: system
+  creation_condition: services_common
+  purpose_and_update: Protected credentials directory
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: required
+  sensitive: true
+  evidence:
+  - path: ansible/roles/services_common/tasks/directories.yaml
+    lines: 10-16
+- id: FS-038
+  path: /etc/home-pi-infra/secrets/mqtt-{homeassistant,zigbee2mqtt}.password
+  kind: files
+  classification:
+  - INITIALIZED_ONCE
+  - SECRET
+  owner: root
+  group: root
+  permissions: '0600'
+  storage_device: system
+  creation_condition: Mosquitto
+  purpose_and_update: Generated if absent, metadata enforced
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: required
+  sensitive: true
+  evidence:
+  - path: ansible/roles/mosquitto/tasks/secrets.yaml
+    lines: 2-53
+- id: FS-039
+  path: /etc/home-pi-infra/secrets/mqtt-healthcheck.password
+  kind: file
+  classification:
+  - INITIALIZED_ONCE
+  - SECRET
+  owner: root
+  group: '1883'
+  permissions: '0640'
+  storage_device: system
+  creation_condition: Mosquitto
+  purpose_and_update: Generated once, bind as Compose secret
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: required
+  sensitive: true
+  evidence:
+  - path: ansible/roles/mosquitto/tasks/secrets.yaml
+    lines: 28-62
+  - path: services/docker-compose.smart-home.yaml
+    lines: 147-149
+- id: FS-040
+  path: /etc/home-pi-infra/secrets/mqtt-passwords.sha256
+  kind: file
+  classification:
+  - ANSIBLE_MANAGED
+  - SECRET
+  owner: root
+  group: root
+  permissions: '0600'
+  storage_device: system
+  creation_condition: Mosquitto
+  purpose_and_update: JSON fingerprint and database digest, replaced on regeneration
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild from credentials
+  sensitive: true
+  evidence:
+  - path: ansible/roles/mosquitto/files/generate-passwords.py
+    lines: 158-195
+- id: FS-041
+  path: /etc/home-pi-infra/generate-mqtt-passwords.py
+  kind: file
+  classification:
+  - ANSIBLE_MANAGED
+  owner: root
+  group: root
+  permissions: '0700'
+  storage_device: system
+  creation_condition: Mosquitto
+  purpose_and_update: Copy executable source on drift
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild
+  sensitive: false
+  evidence:
+  - path: ansible/roles/mosquitto/tasks/passwords.yaml
+    lines: 2-8
+- id: FS-042
+  path: /etc/home-pi-infra/backup
+  kind: directory
+  classification:
+  - ANSIBLE_MANAGED
+  - SECRET
+  - OPTIONAL
+  owner: root
+  group: root
+  permissions: '0700'
+  storage_device: system
+  creation_condition: backup
+  purpose_and_update: Reapplies private metadata
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: record
+  sensitive: true
+  evidence:
+  - path: ansible/roles/backup/tasks/configure.yaml
+    lines: 2-11
+- id: FS-043
+  path: /etc/home-pi-infra/backup/backup.env
+  kind: file
+  classification:
+  - ANSIBLE_MANAGED
+  - SECRET
+  - OPTIONAL
+  owner: root
+  group: root
+  permissions: '0600'
+  storage_device: system
+  creation_condition: backup
+  purpose_and_update: Repository locator and paths, may encode credentials
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: required if needed
+  sensitive: true
+  evidence:
+  - path: ansible/roles/backup/templates/backup.env.j2
+    lines: 3-5
+  - path: ansible/roles/backup/tasks/configure.yaml
+    lines: 13-20
+- id: FS-044
+  path: /etc/home-pi-infra/backup/repository.password
+  kind: file
+  classification:
+  - USER_MANAGED
+  - SECRET
+  - OPTIONAL
+  owner: root required
+  group: see_owner_or_OS
+  permissions: 0600 for timer
+  storage_device: system
+  creation_condition: operator supplies
+  purpose_and_update: Excluded from backup, timer checks owner/mode/size
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: off-device escrow
+  sensitive: true
+  evidence:
+  - path: ansible/roles/backup/tasks/service.yaml
+    lines: 2-17
+  - path: ansible/roles/backup/templates/backup.sh.j2
+    lines: 17-22
+- id: FS-045
+  path: /etc/systemd/system/home-pi-backup.{service,timer}
+  kind: files
+  classification:
+  - ANSIBLE_MANAGED
+  - OPTIONAL
+  owner: root
+  group: root
+  permissions: '0644'
+  storage_device: system
+  creation_condition: backup
+  purpose_and_update: Render both, timer state controlled independently
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild
+  sensitive: false
+  evidence:
+  - path: ansible/roles/backup/tasks/configure.yaml
+    lines: 31-49
+- id: FS-046
+  path: /usr/local/sbin/home-pi-backup
+  kind: file
+  classification:
+  - ANSIBLE_MANAGED
+  - OPTIONAL
+  owner: root
+  group: root
+  permissions: '0750'
+  storage_device: system
+  creation_condition: backup
+  purpose_and_update: Rendered Bash script, validates with bash -n
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild
+  sensitive: false
+  evidence:
+  - path: ansible/roles/backup/tasks/configure.yaml
+    lines: 22-29
+- id: FS-047
+  path: /srv
+  kind: mount and underlying directory
+  classification:
+  - ANSIBLE_MANAGED
+  owner: root
+  group: root
+  permissions: 0755 enforced on visible directory
+  storage_device: system below mount, SSD when mounted
+  creation_condition: bootstrap, valid ext4 UUID
+  purpose_and_update: Underlying empty guard, persistent UUID fstab entry
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: record UUID
+  sensitive: false
+  evidence:
+  - path: ansible/roles/storage/tasks/mount.yaml
+    lines: 2-55
+- id: FS-048
+  path: /srv/{docker,containerd}
+  kind: directories and trees
+  classification:
+  - ANSIBLE_MANAGED
+  - RUNTIME_GENERATED
+  owner: root
+  group: root base
+  permissions: 0755 base, runtime variable
+  storage_device: SSD expected
+  creation_condition: storage + engine
+  purpose_and_update: Engine writes images, containers, networks, volumes, snapshots and JSON logs, version
+    varies
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild images, export untracked volumes
+  sensitive: false
+  evidence:
+  - path: ansible/roles/storage/defaults/main.yaml
+    lines: 6-16
+  - path: ansible/roles/docker/tasks/configure.yaml
+    lines: 13-43
+- id: FS-049
+  path: /srv/{apps,backups,services}
+  kind: directories
+  classification:
+  - ANSIBLE_MANAGED
+  owner: root
+  group: root
+  permissions: '0755'
+  storage_device: SSD expected
+  creation_condition: storage
+  purpose_and_update: Reapply metadata, apps and backups have no consumer by default except apps is backup
+    source
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: data by policy
+  sensitive: false
+  evidence:
+  - path: ansible/roles/storage/defaults/main.yaml
+    lines: 6-16
+  - path: config/defaults/backup.yaml
+    lines: 12-16
+- id: FS-050
+  path: /srv/storage
+  kind: directory
+  classification:
+  - ANSIBLE_MANAGED
+  - USER_MANAGED
+  owner: root
+  group: root then home-storage
+  permissions: 0755 then 2770
+  storage_device: SSD expected
+  creation_condition: storage, then Samba if enabled
+  purpose_and_update: Conflicting directory metadata, user files retained
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: required
+  sensitive: false
+  evidence:
+  - path: ansible/roles/storage/tasks/directories.yaml
+    lines: 2-10
+  - path: ansible/roles/samba/tasks/storage.yaml
+    lines: 2-8
+- id: FS-051
+  path: /srv/storage/{Documents,Media,Projects,Shared}
+  kind: directories and trees
+  classification:
+  - ANSIBLE_MANAGED
+  - USER_MANAGED
+  - OPTIONAL
+  owner: home-storage
+  group: home-storage for roots
+  permissions: 2770 roots, file masks 0660 and directory masks 0770 plus force modes
+  storage_device: SSD expected
+  creation_condition: Samba
+  purpose_and_update: Managed top directories, contents written by users
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: required
+  sensitive: false
+  evidence:
+  - path: ansible/roles/samba/defaults/main.yaml
+    lines: 15-25
+  - path: ansible/roles/samba/tasks/storage.yaml
+    lines: 10-17
+  - path: ansible/roles/samba/templates/smb.conf.j2
+    lines: 27-43
+- id: FS-052
+  path: /srv/services/mosquitto
+  kind: directory
+  classification:
+  - ANSIBLE_MANAGED
+  owner: root
+  group: root
+  permissions: '0755'
+  storage_device: SSD expected
+  creation_condition: deploy
+  purpose_and_update: Metadata enforced
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild
+  sensitive: false
+  evidence:
+  - path: ansible/roles/mosquitto/tasks/directories.yaml
+    lines: 2-8
+- id: FS-053
+  path: /srv/services/mosquitto/config
+  kind: directory
+  classification:
+  - ANSIBLE_MANAGED
+  owner: root
+  group: '1883'
+  permissions: '0750'
+  storage_device: SSD expected
+  creation_condition: deploy
+  purpose_and_update: Read-only container bind
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild
+  sensitive: false
+  evidence:
+  - path: ansible/roles/mosquitto/tasks/directories.yaml
+    lines: 10-16
+  - path: services/docker-compose.smart-home.yaml
+    lines: 64-70
+- id: FS-054
+  path: /srv/services/mosquitto/config/{acl.conf,mosquitto.conf}
+  kind: files
+  classification:
+  - ANSIBLE_MANAGED
+  owner: root
+  group: '1883'
+  permissions: '0640'
+  storage_device: SSD expected
+  creation_condition: deploy
+  purpose_and_update: Copies replaced on drift, no historical backup
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild from release
+  sensitive: false
+  evidence:
+  - path: ansible/roles/mosquitto/tasks/configure.yaml
+    lines: 2-22
+- id: FS-055
+  path: /srv/services/mosquitto/config/passwords
+  kind: file
+  classification:
+  - ANSIBLE_MANAGED
+  - SECRET
+  owner: root
+  group: '1883'
+  permissions: '0640'
+  storage_device: SSD expected
+  creation_condition: deploy
+  purpose_and_update: Hashed database atomically replaced when inputs/state drift
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild from credentials
+  sensitive: true
+  evidence:
+  - path: ansible/roles/mosquitto/files/generate-passwords.py
+    lines: 165-195
+  - path: ansible/roles/mosquitto/tasks/passwords.yaml
+    lines: 29-36
+- id: FS-056
+  path: /srv/services/mosquitto/config/.mqtt-passwords-*/passwords
+  kind: temporary file
+  classification:
+  - RUNTIME_GENERATED
+  - SECRET
+  owner: root
+  group: root
+  permissions: 0600 file, 0700 temporary directory
+  storage_device: SSD expected
+  creation_condition: password regeneration
+  purpose_and_update: Plaintext then hashed, temporary directory normally cleaned
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: exclude
+  sensitive: true
+  evidence:
+  - path: ansible/roles/mosquitto/files/generate-passwords.py
+    lines: 87-144
+- id: FS-057
+  path: /srv/services/mosquitto/data
+  kind: directory
+  classification:
+  - ANSIBLE_MANAGED
+  owner: '1883'
+  group: '1883'
+  permissions: '0750'
+  storage_device: SSD expected
+  creation_condition: deploy
+  purpose_and_update: Writable bind
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: required
+  sensitive: false
+  evidence:
+  - path: ansible/roles/mosquitto/tasks/directories.yaml
+    lines: 18-24
+  - path: services/docker-compose.smart-home.yaml
+    lines: 72-76
+- id: FS-058
+  path: /srv/services/mosquitto/data/mosquitto.db
+  kind: file
+  classification:
+  - RUNTIME_GENERATED
+  - SECRET
+  owner: '1883'
+  group: 1883 expected
+  permissions: image runtime
+  storage_device: SSD expected
+  creation_condition: broker started manually or role later wired
+  purpose_and_update: Persistence, 300 second autosave plus runtime artifacts
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: consistent snapshot
+  sensitive: true
+  evidence:
+  - path: services/mosquitto/mosquitto.conf
+    lines: 13-19
+- id: FS-059
+  path: /srv/services/homeassistant
+  kind: directory
+  classification:
+  - ANSIBLE_MANAGED
+  owner: root
+  group: root
+  permissions: '0750'
+  storage_device: SSD expected
+  creation_condition: deploy
+  purpose_and_update: Metadata enforced
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild
+  sensitive: false
+  evidence:
+  - path: ansible/roles/homeassistant/tasks/directories.yaml
+    lines: 2-8
+- id: FS-060
+  path: /srv/services/homeassistant/config
+  kind: directory
+  classification:
+  - ANSIBLE_MANAGED
+  owner: root
+  group: root
+  permissions: '0700'
+  storage_device: SSD expected
+  creation_condition: deploy
+  purpose_and_update: Writable /config bind
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: required before removal
+  sensitive: false
+  evidence:
+  - path: ansible/roles/homeassistant/tasks/directories.yaml
+    lines: 10-16
+  - path: services/docker-compose.smart-home.yaml
+    lines: 23-28
+- id: FS-061
+  path: /srv/services/homeassistant/config/{configuration,automations,scripts,scenes}.yaml
+  kind: files
+  classification:
+  - INITIALIZED_ONCE
+  - USER_MANAGED
+  owner: root
+  group: root
+  permissions: 0600 at initialization
+  storage_device: SSD expected
+  creation_condition: deploy
+  purpose_and_update: Copy or render once and preserve UI/operator changes
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: required before removal
+  sensitive: false
+  evidence:
+  - path: ansible/roles/homeassistant/tasks/configure.yaml
+    lines: 2-21
+- id: FS-062
+  path: /srv/services/homeassistant/config/{.storage,home-assistant_v2.db*,home-assistant.log*,custom_components,other
+    runtime state}
+  kind: runtime trees and files
+  classification:
+  - RUNTIME_GENERATED
+  - SECRET
+  - OPTIONAL
+  owner: image runtime
+  group: see_owner_or_OS
+  permissions: image runtime
+  storage_device: SSD expected
+  creation_condition: HA runtime/operator additions
+  purpose_and_update: Typical storage includes accounts, tokens, recorder and integrations, exact inventory
+    depends on live instance
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: consistent snapshot
+  sensitive: true
+  evidence:
+  - path: services/docker-compose.smart-home.yaml
+    lines: 19-28
+  - path: ansible/roles/homeassistant/templates/configuration.yaml.j2
+    lines: 44-58
+- id: FS-063
+  path: /srv/services/zigbee2mqtt
+  kind: directory
+  classification:
+  - ANSIBLE_MANAGED
+  - OPTIONAL
+  owner: root
+  group: root
+  permissions: '0750'
+  storage_device: SSD expected
+  creation_condition: Zigbee enabled
+  purpose_and_update: Metadata enforced
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild
+  sensitive: false
+  evidence:
+  - path: ansible/roles/zigbee2mqtt/tasks/directories.yaml
+    lines: 2-8
+- id: FS-064
+  path: /srv/services/zigbee2mqtt/data
+  kind: directory
+  classification:
+  - ANSIBLE_MANAGED
+  - OPTIONAL
+  owner: root
+  group: root
+  permissions: '0700'
+  storage_device: SSD expected
+  creation_condition: Zigbee enabled
+  purpose_and_update: Writable /app/data bind
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: required before removal
+  sensitive: false
+  evidence:
+  - path: ansible/roles/zigbee2mqtt/tasks/directories.yaml
+    lines: 10-16
+  - path: services/docker-compose.smart-home.yaml
+    lines: 121-126
+- id: FS-065
+  path: /srv/services/zigbee2mqtt/data/configuration.yaml
+  kind: file
+  classification:
+  - INITIALIZED_ONCE
+  - USER_MANAGED
+  - SECRET
+  - OPTIONAL
+  owner: root
+  group: root
+  permissions: '0600'
+  storage_device: SSD expected
+  creation_condition: Zigbee enabled
+  purpose_and_update: Preserves runtime edits, network identifiers may be generated
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: required before removal
+  sensitive: true
+  evidence:
+  - path: ansible/roles/zigbee2mqtt/tasks/configure.yaml
+    lines: 2-20
+  - path: ansible/roles/zigbee2mqtt/templates/configuration.yaml.j2
+    lines: 22-29
+- id: FS-066
+  path: /srv/services/zigbee2mqtt/data/mqtt-secret.yaml
+  kind: file
+  classification:
+  - ANSIBLE_MANAGED
+  - SECRET
+  - OPTIONAL
+  owner: root
+  group: root
+  permissions: '0600'
+  storage_device: SSD expected
+  creation_condition: Zigbee enabled
+  purpose_and_update: Re-rendered from host credential
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: required or rebuild
+  sensitive: true
+  evidence:
+  - path: ansible/roles/zigbee2mqtt/tasks/secrets.yaml
+    lines: 22-49
+- id: FS-067
+  path: /srv/services/zigbee2mqtt/data/{database.db,state.json,coordinator_backup.json,other runtime state}
+  kind: runtime files
+  classification:
+  - RUNTIME_GENERATED
+  - SECRET
+  - OPTIONAL
+  owner: image runtime
+  group: see_owner_or_OS
+  permissions: image runtime
+  storage_device: SSD expected
+  creation_condition: Zigbee runtime and adapter dependent
+  purpose_and_update: Expected device state and network backup where supported
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: required before removal
+  sensitive: true
+  evidence:
+  - path: services/docker-compose.smart-home.yaml
+    lines: 118-126
+  - path: ansible/roles/zigbee2mqtt/templates/configuration.yaml.j2
+    lines: 13-29
+- id: FS-068
+  path: /var/lib/{docker,containerd}
+  kind: directories
+  classification:
+  - RUNTIME_GENERATED
+  owner: package runtime
+  group: see_owner_or_OS
+  permissions: package runtime
+  storage_device: system
+  creation_condition: package or prior runtime
+  purpose_and_update: Inspected and nonempty contents rejected before engine config, never migrated by project
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: preserve existing
+  sensitive: false
+  evidence:
+  - path: ansible/roles/docker/tasks/validate.yaml
+    lines: 32-58
+- id: FS-069
+  path: /var/lib/tailscale/*
+  kind: runtime state
+  classification:
+  - RUNTIME_GENERATED
+  - SECRET
+  - OPTIONAL
+  owner: package runtime
+  group: see_owner_or_OS
+  permissions: package runtime
+  storage_device: system
+  creation_condition: Tailscale daemon and enrollment
+  purpose_and_update: Node identity and state, restart persists it
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: protected export or re-enroll
+  sensitive: true
+  evidence:
+  - path: ansible/roles/tailscale/tasks/service.yaml
+    lines: 2-25
+  - path: just/network.just
+    lines: 4-8
+- id: FS-070
+  path: /var/lib/samba/{private,*.tdb}
+  kind: runtime state
+  classification:
+  - RUNTIME_GENERATED
+  - SECRET
+  - OPTIONAL
+  owner: package runtime
+  group: see_owner_or_OS
+  permissions: package runtime
+  storage_device: system
+  creation_condition: Samba and smbpasswd
+  purpose_and_update: Likely passdb/private runtime state, exact path depends on package backend
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: protected export or recreate
+  sensitive: true
+  evidence:
+  - path: ansible/roles/samba/templates/smb.conf.j2
+    lines: 3-14
+  - path: just/storage.just
+    lines: 4-9
+- id: FS-071
+  path: /var/lib/{apt/lists,dpkg,systemd/timesync}, /var/cache/apt
+  kind: runtime state
+  classification:
+  - RUNTIME_GENERATED
+  owner: OS
+  group: see_owner_or_OS
+  permissions: OS
+  storage_device: system
+  creation_condition: APT and time sync
+  purpose_and_update: Package and time-sync state maintained by OS independently
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild or record package versions
+  sensitive: false
+  evidence:
+  - path: ansible/roles/base/tasks/packages.yaml
+    lines: 2-7
+  - path: ansible/roles/base/tasks/timesync.yaml
+    lines: 2-7
+- id: FS-072
+  path: /usr/lib/locale/locale-archive
+  kind: runtime file
+  classification:
+  - RUNTIME_GENERATED
+  owner: OS
+  group: see_owner_or_OS
+  permissions: OS
+  storage_device: system
+  creation_condition: locale generation
+  purpose_and_update: Typical Ubuntu generated locale archive
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: rebuild
+  sensitive: false
+  evidence:
+  - path: ansible/roles/base/tasks/locale.yaml
+    lines: 2-5
+- id: FS-073
+  path: /var/log/samba/log.*
+  kind: files
+  classification:
+  - RUNTIME_GENERATED
+  - SECRET
+  - OPTIONAL
+  owner: package runtime
+  group: see_owner_or_OS
+  permissions: package runtime
+  storage_device: system
+  creation_condition: Samba connections
+  purpose_and_update: Per-client logs, max log size 1000 KiB, aggregate depends on clients
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: optional per policy
+  sensitive: true
+  evidence:
+  - path: ansible/roles/samba/templates/smb.conf.j2
+    lines: 15-17
+  - path: ansible/roles/samba/defaults/main.yaml
+    lines: '19'
+- id: FS-074
+  path: /var/log/{apt,unattended-upgrades,journal}, /run/log/journal
+  kind: runtime logs
+  classification:
+  - RUNTIME_GENERATED
+  - SECRET
+  owner: OS
+  group: see_owner_or_OS
+  permissions: OS
+  storage_device: system or tmpfs
+  creation_condition: APT, package daemons or journal configuration
+  purpose_and_update: Potential service logs including backup paths, OS determines persistence and rotation
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: optional per policy
+  sensitive: true
+  evidence:
+  - path: ansible/roles/security/tasks/updates.yaml
+    lines: 18-25
+  - path: just/backup.just
+    lines: 27-32
+- id: FS-075
+  path: /var/cache/home-pi-backup
+  kind: directory and cache
+  classification:
+  - ANSIBLE_MANAGED
+  - RUNTIME_GENERATED
+  - SECRET
+  - OPTIONAL
+  owner: root
+  group: root
+  permissions: 0700 root
+  storage_device: system
+  creation_condition: backup
+  purpose_and_update: Restic cache grows independently
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: exclude
+  sensitive: true
+  evidence:
+  - path: ansible/roles/backup/tasks/configure.yaml
+    lines: 2-11
+  - path: ansible/roles/backup/templates/backup.env.j2
+    lines: 3-5
+- id: FS-076
+  path: /run/containerd
+  kind: runtime tree
+  classification:
+  - RUNTIME_GENERATED
+  owner: runtime
+  group: see_owner_or_OS
+  permissions: runtime
+  storage_device: tmpfs
+  creation_condition: containerd
+  purpose_and_update: Volatile containerd state
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: exclude
+  sensitive: false
+  evidence:
+  - path: ansible/roles/docker/templates/containerd.toml.j2
+    lines: 1-4
+- id: FS-077
+  path: /run/docker.sock
+  kind: socket
+  classification:
+  - RUNTIME_GENERATED
+  - SECRET
+  owner: package, usually root
+  group: docker
+  permissions: package
+  storage_device: tmpfs
+  creation_condition: docker.socket
+  purpose_and_update: Privileged Unix API, no operator group assignment by repository
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: exclude
+  sensitive: true
+  evidence:
+  - path: ansible/roles/docker/defaults/main.yaml
+    lines: 21-24
+  - path: ansible/roles/docker/tasks/service.yaml
+    lines: 5-10
+- id: FS-078
+  path: /run/tailscale/tailscaled.sock
+  kind: socket
+  classification:
+  - RUNTIME_GENERATED
+  - OPTIONAL
+  owner: package
+  group: see_owner_or_OS
+  permissions: package
+  storage_device: tmpfs
+  creation_condition: Tailscale daemon
+  purpose_and_update: Expected local client socket, package controlled
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: exclude
+  sensitive: false
+  evidence:
+  - path: ansible/roles/tailscale/tasks/service.yaml
+    lines: 2-25
+- id: FS-079
+  path: /dev/disk/by-uuid/<UUID>
+  kind: symlink
+  classification:
+  - RUNTIME_GENERATED
+  owner: udev
+  group: see_owner_or_OS
+  permissions: udev
+  storage_device: devtmpfs
+  creation_condition: attached storage
+  purpose_and_update: Referenced existing block identity, project does not create link
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: record UUID
+  sensitive: false
+  evidence:
+  - path: ansible/roles/storage/tasks/validate.yaml
+    lines: 9-20
+- id: FS-080
+  path: /dev/serial/by-id/<coordinator>
+  kind: symlink
+  classification:
+  - RUNTIME_GENERATED
+  - OPTIONAL
+  owner: udev
+  group: see_owner_or_OS
+  permissions: udev
+  storage_device: devtmpfs
+  creation_condition: Zigbee coordinator
+  purpose_and_update: Referenced character device remapped into container
+  removal: manual or package lifecycle; flags do not remove resources
+  backup: record identity
+  sensitive: false
+  evidence:
+  - path: ansible/roles/zigbee2mqtt/tasks/validate.yaml
+    lines: 28-40
+  - path: services/docker-compose.smart-home.yaml
+    lines: 118-119

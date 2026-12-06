@@ -1,0 +1,14 @@
+flowchart LR
+  SSD[Current configuration: correct SSD mount] --> C[containerd]
+  SSD --> D[Docker service and socket]
+  SSD --> S[Optional Samba]
+  SSD --> B[Optional Restic]
+  C --> D
+  D --> G[Temporary Mosquitto password helper]
+  G --> M[Manually started Mosquitto]
+  M --> |Depends on service healthy| HA[Manually started Home Assistant]
+  M --> |Depends on service healthy| Z[Optional manual Zigbee2MQTT]
+  USB[Optional serial coordinator] --> Z
+  TS[Optional enrolled Tailscale] -. remote access .-> SSH[Host SSH]
+  TS -. remote access .-> CP[Optional Cockpit]
+  TS -. remote access .-> S

@@ -1,0 +1,16 @@
+sequenceDiagram
+  actor Operator
+  participant Play as Current deploy playbook
+  participant Files as SSD configs and secrets
+  participant Compose
+  participant Proposed as Proposed release workflow
+  Operator->>Play: deploy
+  Play->>Play: Verify mount UUID, Docker root and runtime
+  Play->>Files: Prepare Mosquitto, HA, optional Zigbee
+  Play-->>Operator: Infrastructure summary, containers_deployed false
+  Operator->>Compose: Manual compose action if desired
+  Compose->>Files: Bind existing paths
+  Note over Play,Compose: Dormant reconciliation role has no playbook caller
+  Operator-->>Proposed: Stage verified release and acquire lock
+  Proposed-->>Proposed: Health gate, commit or recover prior release
+  Note over Proposed: Proposed behavior only.

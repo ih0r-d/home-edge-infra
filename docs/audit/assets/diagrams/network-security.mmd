@@ -1,0 +1,19 @@
+flowchart LR
+  LAN[LAN or reachable IPv6] --> UF[Host input policy · UFW]
+  Tail[Tailnet peers] --> T[tailscale0 · external ACLs unverified]
+  T --> UF
+  UF --> SSH[TCP 22 SSH]
+  UF --> SMB[Optional TCP 445 Samba]
+  UF --> CP[Optional TCP 9090 Cockpit HTTPS]
+  UF --> HA[TCP 8123 Home Assistant · host network]
+  HA --> MQ[TCP 127.0.0.1:1883 · MQTT publish]
+  Loop[Local operator] --> Z[TCP 127.0.0.1:8080 · optional frontend publish]
+  FW[Docker forwarding and NAT policy] --> MQ
+  FW --> Z
+  subgraph Bridge[Current smart-home Docker bridge]
+    B[Mosquitto TCP 1883]
+    F[Optional Zigbee2MQTT TCP 8080]
+    F --> B
+  end
+  MQ --> B
+  Z --> F

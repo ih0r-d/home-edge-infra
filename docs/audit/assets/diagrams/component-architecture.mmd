@@ -1,0 +1,14 @@
+flowchart TD
+  J[Current: Just with local Ansible] --> B[Bootstrap]
+  J --> P[Deploy preparation]
+  B --> O[Base Ubuntu and SSD mount]
+  B --> S[SSH, UFW and APT policy]
+  B --> E[Docker, containerd and Compose]
+  B --> N[Optional: Tailscale, Samba, Cockpit, Restic]
+  P --> C[Common paths and smart-home configuration]
+  P --> H[Temporary Mosquitto password helper container]
+  C --> F[SSD configuration and host credentials]
+  M[Manual Compose entry point] --> A[Smart-home application containers]
+  F --> A
+  W[Dormant worktree services_deploy role] -. no caller .-> E
+  X[Proposed: independent application workspaces] -.-> E
