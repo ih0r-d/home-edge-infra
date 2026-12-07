@@ -4,6 +4,8 @@
     dir: "{{ playbook_dir }}/../../config/defaults"
     extensions:
       - yaml
+  register: infra_config_defaults
+  no_log: true
 
 - name: Validate host configuration on the controller
   ansible.builtin.command:
@@ -23,6 +25,27 @@
   ansible.builtin.include_vars:
     file: /etc/home-pi-infra/config.yaml
   when: infra_host_config_validation.stdout == 'present'
+  no_log: true
+
+- name: Validate effective configuration types before provisioning
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_playbook_python }}"
+      - "{{ playbook_dir }}/../../scripts/validate-config.py"
+      - --effective-types
+    # Pass native type names only. JSON serialization of the values can coerce types.
+    stdin: |
+      {% for key in infra_config_defaults.ansible_facts %}
+      {% set value = query('ansible.builtin.vars', key) | first %}
+      {% set kind = value | ansible.builtin.type_debug %}
+      {% set items = value | map('ansible.builtin.type_debug') | list if kind == 'list' else [] %}
+      {{ key }}: {{ ([kind] + items) | ansible.builtin.to_json }}
+      {% endfor %}
+    expand_argument_vars: false
+  delegate_to: localhost
+  become: false
+  changed_when: false
+  check_mode: false
   no_log: true
 
 - name: Require a valid storage UUID before provisioning

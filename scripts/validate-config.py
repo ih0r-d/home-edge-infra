@@ -84,6 +84,22 @@ def validate_defaults(*, verbose: bool) -> dict[str, object]:
     return defaults
 
 
+def validate_types(
+    types: dict[str, list[str]],
+    defaults: dict[str, object],
+    source: str,
+) -> None:
+    """Check type names without requiring the effective configuration values."""
+
+    for key, (kind, *item_types) in types.items():
+        expected = type(defaults[key]).__name__
+        if kind != expected:
+            raise ValueError(f"{source}: {key} must be of type {expected}")
+
+        if kind == "list" and any(item != "str" for item in item_types):
+            raise ValueError(f"{source}: {key} must be a list of strings")
+
+
 def validate_overrides(
     path: Path,
     defaults: dict[str, object],
@@ -101,13 +117,11 @@ def validate_overrides(
             f"{', '.join(map(repr, unknown))}"
         )
 
+    types = {}
     for key, value in overrides.items():
-        expected_type = type(defaults[key])
-        if type(value) is not expected_type:
-            raise ValueError(f"{path.name}: {key} must be of type {expected_type.__name__}")
-
-        if isinstance(value, list) and any(not isinstance(item, str) for item in value):
-            raise ValueError(f"{path.name}: {key} must be a list of strings")
+        items = [type(item).__name__ for item in value] if isinstance(value, list) else []
+        types[key] = [type(value).__name__, *items]
+    validate_types(types, defaults, path.name)
 
     if "storage_device_uuid" in overrides:
         storage_uuid = overrides["storage_device_uuid"]
@@ -146,21 +160,38 @@ def trusted_host_config_exists(path: Path) -> bool:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--host-config", type=Path, help="validate the controller's host configuration and its path")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--host-config", type=Path, help="validate the controller's host configuration and its path")
+    mode.add_argument("--effective-types", action="store_true", help="validate Ansible type names from standard input")
     parser.add_argument("overrides", nargs="*", type=Path, help="validate additional configuration files")
     args = parser.parse_args()
-    if args.host_config is not None and args.overrides:
-        parser.error("--host-config cannot be combined with positional configuration files")
+    static_check = args.host_config is None and not args.effective_types
+    if not static_check and args.overrides:
+        parser.error("validation modes cannot be combined with positional configuration files")
 
     try:
-        defaults = validate_defaults(verbose=args.host_config is None)
+        defaults = validate_defaults(verbose=static_check)
+
+        if args.effective_types:
+            types = yaml.load(sys.stdin, Loader=UniqueKeyLoader)
+            if not isinstance(types, dict) or types.keys() != defaults.keys():
+                raise ValueError("Effective configuration types must cover all keys in the modular defaults")
+            for key, kinds in types.items():
+                if not isinstance(kinds, list) or not kinds or any(not isinstance(kind, str) for kind in kinds):
+                    raise ValueError(f"Effective configuration: invalid type information for {key}")
+            validate_types(types, defaults, "Effective configuration")
+            return 0
 
         if args.host_config is not None:
-            if not trusted_host_config_exists(args.host_config):
-                print("absent")
-                return 0
-
-            validate_overrides(args.host_config, defaults)
+            try:
+                if not trusted_host_config_exists(args.host_config):
+                    print("absent")
+                    return 0
+                validate_overrides(args.host_config, defaults)
+            except PermissionError as error:
+                raise ValueError(
+                    f"{args.host_config}: the Ansible controller user must be able to traverse its parents and read it"
+                ) from error
             print("present")
             return 0
 
