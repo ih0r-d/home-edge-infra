@@ -6,6 +6,7 @@ ignore: |
   .git/
   .venv/
   .ansible/
+  ansible/collections/
   .cache/
   dist/
   build/
