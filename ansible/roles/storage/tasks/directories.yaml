@@ -1,33 +1,72 @@
 ---
-- name: Inspect the shared storage directory
+- name: Verify storage paths contain no symbolic links
+  ansible.builtin.command:
+    argv:
+      - realpath
+      - --canonicalize-missing
+      - --
+      - "{{ item }}"
+    expand_argument_vars: false
+  register: storage_directory_path
+  changed_when: false
+  failed_when: storage_directory_path.rc != 0 or storage_directory_path.stdout != item
+  loop: "{{ storage_directories }}"
+  when: not ansible_check_mode
+
+- name: Inspect storage directories
   ansible.builtin.stat:
-    path: "{{ storage_shared_dir }}"
+    path: "{{ item }}"
     follow: false
     get_checksum: false
     get_mime: false
     get_attributes: false
-  register: storage_shared_directory
-  when:
-    - not ansible_check_mode
-    - storage_shared_dir in storage_directories
+  register: storage_directory_entries
+  loop: "{{ storage_directories }}"
+  when: not ansible_check_mode
 
-- name: Validate the existing shared storage directory
+- name: Validate existing storage directory types
   ansible.builtin.assert:
     that:
-      - storage_shared_directory.stat.isdir | default(false)
-    fail_msg: Shared storage must be a physical directory.
+      - item.stat.isdir | default(false)
+      - not (item.stat.islnk | default(false))
+    fail_msg: "Storage path must be a physical directory: {{ item.item }}"
     quiet: true
-  when: storage_shared_directory.stat.exists | default(false)
+  loop: "{{ storage_directory_entries.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: not ansible_check_mode and item.stat.exists
+
+- name: Verify storage directory filesystems before making changes
+  ansible.builtin.command:
+    argv:
+      - findmnt
+      - --noheadings
+      - --output
+      - UUID
+      - --target
+      - "{{ item.item if item.stat.exists else (item.item | dirname) }}"
+    expand_argument_vars: false
+  register: storage_directory_filesystem
+  changed_when: false
+  failed_when: storage_directory_filesystem.rc != 0 or storage_directory_filesystem.stdout | trim != storage_device_uuid
+  loop: "{{ storage_directory_entries.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: not ansible_check_mode
 
 - name: Create infrastructure storage directories
   ansible.builtin.file:
-    path: "{{ item }}"
+    path: "{{ item.item }}"
     state: directory
+    follow: false
+    recurse: false
     owner: "{{ storage_directory_owner }}"
     group: "{{ storage_directory_group }}"
     mode: "{{ storage_directory_mode }}"
-  loop: "{{ storage_directories }}"
+  loop: "{{ storage_directory_entries.results }}"
+  loop_control:
+    label: "{{ item.item }}"
   when:
     - not ansible_check_mode
     # Samba manages permissions on the existing shared directory.
-    - item != storage_shared_dir or not storage_shared_directory.stat.exists
+    - item.item != storage_shared_dir or not item.stat.exists

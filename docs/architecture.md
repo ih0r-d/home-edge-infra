@@ -1,4 +1,4 @@
-# Phase 01 — Personal Edge Server architecture
+# Personal Edge Server architecture
 
 [Українська](architecture.uk.md) · [Historical audit at cb94a05](audit/en/README.md)
 
@@ -23,17 +23,22 @@ flowchart LR
 
 | Path | Responsibility |
 | --- | --- |
-| `/etc/home-pi-infra/config.yaml` | Operator-maintained overrides for the infrastructure. Keep it root-owned. |
-| `/srv/docker`, `/srv/containerd` | Docker and containerd persistent data roots. |
-| `/srv/services` | Reserved for infrastructure-managed data and any retained legacy data. The baseline provisions the directory and defines no application inside it. |
-| `/srv/apps/<app>/deploy`, `/srv/apps/<app>/data` | Suggested layout for an independent application's descriptors and persistent data. The operator sets ownership on each app's own directories. |
-| `/srv/storage`, `/srv/backups` | Separate shared-file and backup staging paths. The existing Restic repository is configured independently. |
+| `/srv/docker` | Docker's persistent data root. |
+| `/srv/containerd` | containerd's persistent data root. |
+| `/srv/services` | Infrastructure service data and retained legacy data. |
+| `/srv/apps` | Independent applications. Each app can use `<app>/deploy` for deployment files and `<app>/data` for persistent data. |
+| `/srv/lab` | Experiment and development workspaces. |
+| `/srv/storage` | Shared files. When enabled, Samba manages the default share's owner, group and mode. |
+| `/srv/backups` | Backup staging. The Restic repository is configured separately. |
+| `/srv/logs` | Persistent file logs for applications configured to use this path. |
+
+Bootstrap prepares the eight top-level directories with `root:root` and mode `0755` by default and preserves the metadata of an existing shared directory. It verifies the configured SSD UUID before applying directory permissions. Configure infrastructure overrides in `/etc/home-pi-infra/config.yaml` and keep that file root-owned.
 
 ## Configuration and entry points
 
 The platform defaults in `config/defaults/` are grouped by system, infrastructure, storage, Docker, security, Tailscale, Samba, Cockpit and backup. Use [config/config.example.yaml](../config/config.example.yaml) to prepare the host overrides and set the UUID of the already formatted SSD. Samba and Cockpit are opt-in through `samba_enabled` and `cockpit_enabled`. Restic and its timer retain their existing enable flags. The Tailscale client retains its existing provisioning and operator enrollment flow.
 
-`just bootstrap` is the provisioning entry point on Ubuntu. It configures the host, SSD and enabled native components. `just deploy` remains the command name for compatibility and now runs the read-only platform readiness playbook. It checks the SSD UUID, physical workspace directories, active runtime units and Docker data root. `docker compose version` checks the installed plugin without loading a project. The baseline has no Compose model or application environment file. The readiness result is independent of whether any application containers exist or are running. It expects the standard `/srv/services` and `/srv/apps` workspace paths.
+`just bootstrap` provisions Ubuntu, the SSD and enabled infrastructure components. `just deploy` runs a read-only readiness check for the mounted SSD, all eight physical directories and their filesystem UUIDs, the active runtime units, and the paths used by Docker and containerd. It checks the Compose plugin with `docker compose version`.
 
 `just config-check` checks the defaults and example. To additionally check an existing host override file before provisioning, run `uv run --locked python scripts/validate-config.py /etc/home-pi-infra/config.yaml` from the checkout with permission to read the file. This check rejects duplicate and unknown keys, including retired keys. The Ansible host configuration loader itself remains unchanged.
 
@@ -45,13 +50,39 @@ The platform defaults in `config/defaults/` are grouped by system, infrastructur
 
 ## Independent workloads
 
-Run native services using their own systemd units and service accounts. Configure each unit's mount dependencies and verify that its data directory is on the SSD before starting it. For a container app, keep its own Compose file under `/srv/apps/<app>/deploy`, give it an explicit unique Compose project name, and point persistent data at the SSD-backed app directory. Run standard `docker compose` commands against that app's actual file from its workspace. Each operator manages startup, exposure, updates and recovery for their own workloads. The platform readiness command leaves those projects and units alone. Shared Docker daemon maintenance can still interrupt their containers.
+After verifying the SSD UUID, use `sudo` to create only the directories needed by your application. Give the operator ownership of its deployment files. Give the native service user or the container's runtime UID and GID access to its writable data and log directories. Use mode `0750` for private directories and grant group write access only when the application needs it. Keep credentials readable only by the accounts that use them.
+
+**Docker Compose.** Give each application a unique project name and its own Compose file under `/srv/apps/<app>/deploy`. Before starting the project, verify the filesystem UUID of each persistent host path with `findmnt --noheadings --output UUID --target PATH`. Create the source directories on the SSD and use long bind-mount syntax with `create_host_path: false` so a missing source causes startup to fail.
+
+```yaml
+volumes:
+  - type: bind
+    source: /srv/apps/example/data
+    target: /var/lib/example
+    bind:
+      create_host_path: false
+```
+
+**Native systemd applications.** Use a dedicated `User=` and `Group=` in the application's own unit. Order it after `srv.mount` and bind it to the mount so it stops if the mount becomes inactive. Check the directory and its UUID at startup. Repeat the check for other persistent paths the app uses, such as its own log directory.
+
+```ini
+[Unit]
+BindsTo=srv.mount
+After=srv.mount
+
+[Service]
+User=example
+Group=example
+ExecStartPre=:/bin/sh -ec 'test -d "$1"; uuid=$(/usr/bin/findmnt --noheadings --output UUID --target "$1"); test "$uuid" = "$2"' storage-guard /srv/apps/example/data SSD_UUID
+```
+
+Replace `SSD_UUID` with the UUID configured for the host. The infrastructure manages storage and container runtimes. Application owners manage their own Compose projects and systemd units, including startup, exposure, updates and recovery.
 
 ## Existing installations and migration
 
 Phase 01 removes Home Assistant, Zigbee2MQTT, Mosquitto, the old Compose project and the remaining camera assumptions from repository-managed provisioning. MQTT is deferred to a future independent optional module. The phase makes no live decommissioning decisions.
 
-If an existing Pi has the old Compose project, smart-home paths below `/srv/services`, MQTT secrets below `/etc/home-pi-infra/secrets`, a configured Zigbee coordinator or old firewall rules, plan a separate migration. Inventory the live workloads and any dependent clients. Preserve the old release, project definition, protected credentials, Home Assistant configuration and recorder data, Zigbee coordinator state and keys, broker persistence and any camera data. Test recovery before changing the old services, firewall rules or data. Review the legacy host overrides against the new defaults and explicitly keep Samba or Cockpit enabled if needed. The new defaults skip those roles without stopping already-running units. If Samba is still serving files, keep its flag enabled before running bootstrap. The storage role can otherwise reset the shared directory's metadata without the Samba role reapplying its share permissions.
+If an existing Pi has the old Compose project, smart-home paths below `/srv/services`, MQTT secrets below `/etc/home-pi-infra/secrets`, a configured Zigbee coordinator or old firewall rules, plan a separate migration. Inventory the live workloads and any dependent clients. Preserve the old release, project definition, protected credentials, Home Assistant configuration and recorder data, Zigbee coordinator state and keys, broker persistence and any camera data. Test recovery before changing the old services, firewall rules or data. Review the legacy host overrides against the new defaults and explicitly keep Samba or Cockpit enabled if needed. The new defaults skip those roles without stopping already-running units.
 
 | Audit finding | Phase 01 status |
 | --- | --- |

@@ -35,9 +35,17 @@
     path: "{{ item }}"
     follow: false
     get_checksum: false
+    get_attributes: false
+    get_mime: false
   loop:
+    - "{{ docker_data_root }}"
+    - "{{ containerd_data_root }}"
     - "{{ storage_services_dir }}"
     - "{{ storage_apps_dir }}"
+    - "{{ storage_mount_point }}/lab"
+    - "{{ storage_shared_dir }}"
+    - "{{ storage_backups_dir }}"
+    - "{{ storage_mount_point }}/logs"
   register: deployment_workspace_directories
 
 - name: Verify SSD workspace directories
@@ -50,6 +58,20 @@
   loop: "{{ deployment_workspace_directories.results }}"
   loop_control:
     label: "{{ item.item }}"
+
+- name: Verify SSD workspace paths contain no symbolic links
+  ansible.builtin.command:
+    argv:
+      - realpath
+      - --canonicalize-existing
+      - --
+      - "{{ item }}"
+    expand_argument_vars: false
+  register: deployment_workspace_path
+  changed_when: false
+  failed_when: deployment_workspace_path.rc != 0 or deployment_workspace_path.stdout != item
+  loop: "{{ deployment_workspace_directories.results | map(attribute='item') | list }}"
+  check_mode: false
 
 - name: Verify infrastructure configuration location
   ansible.builtin.assert:
@@ -149,28 +171,7 @@
         == [containerd_data_root + '/io.containerd.metadata.v1.bolt/meta.db']
     fail_msg: Docker or containerd is not using the expected persistent storage path.
 
-- name: Inspect the runtime storage directories
-  ansible.builtin.stat:
-    path: "{{ item }}"
-    follow: true
-    get_checksum: false
-    get_attributes: false
-    get_mime: false
-  loop:
-    - "{{ (deployment_docker_info.stdout | from_json).DockerRootDir }}"
-    - "{{ deployment_containerd_metadata.stdout_lines[0] | dirname | dirname }}"
-  register: deployment_runtime_directories
-
-- name: Require existing runtime storage directories
-  ansible.builtin.assert:
-    that:
-      - item.stat.isdir | default(false)
-    fail_msg: "Runtime storage directory is missing or invalid: {{ item.item }}"
-  loop: "{{ deployment_runtime_directories.results }}"
-  loop_control:
-    label: "{{ item.item }}"
-
-- name: Verify the SSD UUID for the live runtime storage paths
+- name: Verify the SSD UUID for workspace directories and live containerd metadata
   ansible.builtin.command:
     argv:
       - findmnt
@@ -180,15 +181,14 @@
       - --target
       - "{{ item }}"
     expand_argument_vars: false
-  loop:
-    - "{{ (deployment_docker_info.stdout | from_json).DockerRootDir }}"
-    - "{{ deployment_containerd_metadata.stdout_lines[0] | dirname | dirname }}"
-    - "{{ deployment_containerd_metadata.stdout_lines[0] }}"
-  register: deployment_runtime_filesystem
+  loop: >-
+    {{ (deployment_workspace_directories.results | map(attribute='item') | list)
+       + [deployment_containerd_metadata.stdout_lines[0]] }}
+  register: deployment_storage_filesystem
   changed_when: false
   failed_when: >-
-    deployment_runtime_filesystem.rc != 0
-    or deployment_runtime_filesystem.stdout | trim != storage_device_uuid
+    deployment_storage_filesystem.rc != 0
+    or deployment_storage_filesystem.stdout | trim != storage_device_uuid
   check_mode: false
 
 - name: Verify Docker Compose availability
