@@ -29,7 +29,8 @@
     group: root
     mode: "0644"
     validate: /usr/bin/dockerd --validate --config-file=%s
-  notify: Restart Docker
+  register: docker_daemon_template
+  notify: Restart affected runtime units
 
 - name: Configure containerd runtime
   ansible.builtin.template:
@@ -38,9 +39,8 @@
     owner: root
     group: root
     mode: "0644"
-  notify:
-    - Restart containerd
-    - Restart Docker
+  register: docker_containerd_template
+  notify: Restart affected runtime units
 
 - name: Create systemd override directories
   ansible.builtin.file:
@@ -51,6 +51,19 @@
     mode: "0755"
   loop: "{{ docker_systemd_units }}"
 
+- name: Resolve the systemd mount unit for persistent storage
+  ansible.builtin.command:
+    argv:
+      - systemd-escape
+      - --path
+      - --suffix=mount
+      - --
+      - "{{ storage_mount_point }}"
+    expand_argument_vars: false
+  register: docker_storage_mount_unit
+  changed_when: false
+  check_mode: false
+
 - name: Configure runtime storage dependencies
   ansible.builtin.template:
     src: storage.conf.j2
@@ -59,11 +72,10 @@
     group: root
     mode: "0644"
   loop: "{{ docker_systemd_units }}"
+  register: docker_storage_dependency_templates
   notify:
     - Reload systemd
-    - Restart containerd
-    - Restart Docker socket
-    - Restart Docker
+    - Restart affected runtime units
 
 - name: Configure runtime storage guards
   ansible.builtin.template:
@@ -72,10 +84,8 @@
     owner: root
     group: root
     mode: "0644"
-  loop:
-    - containerd.service
-    - docker.service
+  loop: "{{ docker_systemd_units }}"
+  register: docker_storage_guard_templates
   notify:
     - Reload systemd
-    - Restart containerd
-    - Restart Docker
+    - Restart affected runtime units

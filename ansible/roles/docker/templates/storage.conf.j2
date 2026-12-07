@@ -1,3 +1,5 @@
 [Unit]
-RequiresMountsFor={{ storage_mount_point }}
-AssertPathIsMountPoint={{ storage_mount_point }}
+BindsTo={{ docker_storage_mount_unit.stdout | trim }}
+After={{ docker_storage_mount_unit.stdout | trim }}
+RequiresMountsFor={{ storage_mount_point | replace('%', '%%') | to_json }}
+AssertPathIsMountPoint={{ storage_mount_point | replace('%', '%%') }}

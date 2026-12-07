@@ -1,2 +1,5 @@
-[Service]
-ExecStartPre=/usr/bin/findmnt --mountpoint {{ storage_mount_point }} --source UUID={{ storage_device_uuid }} --noheadings
+{% set data_roots = {'docker.service': docker_data_root, 'containerd.service': containerd_data_root} %}
+[{{ 'Socket' if item == 'docker.socket' else 'Service' }}]
+{% for path in [storage_mount_point] + ([data_roots[item]] if item in data_roots else []) %}
+ExecStartPre=:/bin/sh -ec 'test -d "$1"; uuid=$(/usr/bin/findmnt --noheadings --output UUID --target "$1"); test "$uuid" = "$2"' storage-guard {{ path | replace('%', '%%') | to_json }} {{ storage_device_uuid }}
+{% endfor %}

@@ -3,17 +3,25 @@
   ansible.builtin.systemd_service:
     daemon_reload: true
 
-- name: Restart containerd
+- name: Restart affected runtime units
   ansible.builtin.systemd_service:
-    name: containerd.service
+    name: "{{ item }}"
     state: restarted
-
-- name: Restart Docker socket
-  ansible.builtin.systemd_service:
-    name: docker.socket
-    state: restarted
-
-- name: Restart Docker
-  ansible.builtin.systemd_service:
-    name: docker.service
-    state: restarted
+  loop:
+    - containerd.service
+    - docker.socket
+    - docker.service
+  vars:
+    docker_changed_runtime_units: >-
+      {{
+        (docker_storage_dependency_templates.results + docker_storage_guard_templates.results)
+        | selectattr('changed', 'equalto', true) | map(attribute='item') | list
+        + (['containerd.service'] if docker_containerd_template.changed else [])
+        + (['docker.service'] if docker_daemon_template.changed else [])
+      }}
+  when:
+    - >-
+      item in docker_changed_runtime_units
+      or (item == 'docker.service' and 'containerd.service' in docker_changed_runtime_units)
+    # The packaged docker.service requires docker.socket, so restarting the socket also restarts an active daemon.
+    - item != 'docker.service' or 'docker.socket' not in docker_changed_runtime_units
