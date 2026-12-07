@@ -1,6 +1,7 @@
 ---
 docker_data_root: "{{ storage_mount_point }}/docker"
 containerd_data_root: "{{ storage_mount_point }}/containerd"
+docker_authorized_users: []
 
 docker_log_driver: json-file
 docker_log_max_size: 10m

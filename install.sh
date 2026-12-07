@@ -171,12 +171,12 @@ if ! command -v uv >/dev/null 2>&1 || [[ "$(uv --version | awk '{print $2}')" !=
     curl --fail --silent --show-error --location "https://astral.sh/uv/${UV_VERSION}/install.sh" \
         | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh
 fi
-if ! command -v just >/dev/null 2>&1 || [[ "$(just --version | awk '{print $2}')" != "$JUST_VERSION" ]]; then
+if [[ ! -x /usr/local/bin/just ]] || [[ "$(/usr/local/bin/just --version | awk '{print $2}')" != "$JUST_VERSION" ]]; then
     curl --fail --silent --show-error --location https://just.systems/install.sh \
         | bash -s -- --tag "$JUST_VERSION" --to /usr/local/bin
 fi
 [[ "$(uv --version | awk '{print $2}')" == "$UV_VERSION" ]] || fail "could not install the required uv version"
-[[ "$(just --version | awk '{print $2}')" == "$JUST_VERSION" ]] || fail "could not install the required Just version"
+[[ "$(/usr/local/bin/just --version | awk '{print $2}')" == "$JUST_VERSION" ]] || fail "could not install the required Just version"
 
 ensure_root_directory() {
     local directory=$1

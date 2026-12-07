@@ -5,6 +5,12 @@
     - base
     - packages
 
+- name: Configure global Just command
+  ansible.builtin.import_tasks: just.yaml
+  tags:
+    - base
+    - just
+
 - name: Configure system hostname
   ansible.builtin.import_tasks: hostname.yaml
   tags:

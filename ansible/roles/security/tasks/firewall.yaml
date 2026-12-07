@@ -31,7 +31,7 @@
     comment: Home Pi Infra mDNS
   loop: >-
     {{
-      ansible_interfaces
+      ansible_facts.interfaces
       | difference(['lo'])
       | product(['224.0.0.251', 'ff02::fb'])
       | list
@@ -39,7 +39,7 @@
   loop_control:
     label: "{{ item.0 }} -> {{ item.1 }}"
   when:
-    - (hostvars[inventory_hostname].get('ansible_' ~ item.0, {}).get('type', '')) == 'ether'
+    - (ansible_facts.get(item.0, {}).get('type', '')) == 'ether'
     - item.0 is not match('^(lo|docker|br|veth|tailscale)')
 
 - name: Import service firewall reconciliation

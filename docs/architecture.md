@@ -44,6 +44,8 @@ The platform defaults in `config/defaults/` are grouped by system, infrastructur
 
 SSH listens on port 22 by default, permits public-key authentication, disables password and keyboard-interactive authentication, denies root login and empty passwords, and disables X11 forwarding. UFW defaults to deny incoming and allow outgoing traffic while retaining managed SSH and Tailscale access. Docker defaults published ports to loopback on the default bridge and newly created user-defined bridge networks; explicit host IP bindings in independent Compose projects remain available. Tailscale does not accept tailnet DNS or subnet routes during automatic enrollment. Samba, Cockpit and Restic remain optional; enable only the services you intend to expose or use.
 
+Set `docker_authorized_users` in the host configuration to add existing users to the `docker` group while preserving their other supplementary groups. Docker group membership grants root-equivalent privileges. A user must start a new SSH session for the group change to take effect. The Docker socket permissions and TCP listeners are not relaxed.
+
 `just config-check` checks the defaults and example. To additionally check an existing host override file before provisioning, run `uv run --locked python scripts/validate-config.py /etc/home-pi-infra/config.yaml` from the checkout with permission to read the file. This check rejects duplicate and unknown keys, including retired keys. The Ansible host configuration loader itself remains unchanged.
 
 ### Validation scope

@@ -5,6 +5,9 @@ system_timezone: Europe/Kyiv
 # Set the UUID of the already formatted ext4 SSD before bootstrap.
 storage_device_uuid: ""
 
+# Users allowed to run Docker without sudo. Members of the docker group have root-equivalent privileges.
+docker_authorized_users: []
+
 samba_enabled: false
 samba_allowed_networks: []
 cockpit_enabled: false
