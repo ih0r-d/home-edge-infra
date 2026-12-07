@@ -20,6 +20,9 @@
   community.general.ufw:
     logging: "{{ security_firewall_logging }}"
 
+- name: Import service firewall reconciliation
+  ansible.builtin.import_tasks: firewall-services.yaml
+
 - name: Enable host firewall
   community.general.ufw:
     state: enabled

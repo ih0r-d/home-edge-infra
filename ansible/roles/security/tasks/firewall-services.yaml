@@ -1,0 +1,206 @@
+---
+- name: Reconcile managed Samba and Cockpit firewall rules
+  # The security role is also imported for tagged service runs, including disabled services.
+  tags:
+    - always
+  when:
+    - security_enabled | bool
+    - security_firewall_enabled | bool
+    - security_ufw_services | length > 0
+  vars:
+    security_ufw_services: >-
+      {{
+        (['samba', 'cockpit'] if ansible_run_tags | intersect(['all', 'tagged', 'security'])
+         else ansible_run_tags | intersect(['samba', 'cockpit']))
+        | difference(ansible_skip_tags)
+      }}
+    # Legacy comments cannot prove ownership because adding a rule could have replaced a manual comment.
+    # UFW stores comments as hex in the tuples it writes and prints during a dry run.
+    security_ufw_service:
+      samba:
+        enabled: "{{ samba_enabled }}"
+        port: 445
+        networks: "{{ samba_allowed_networks }}"
+        comment: Home Pi Infra SEC-03 Samba
+        marker: "486f6d6520506920496e667261205345432d30332053616d6261"
+      cockpit:
+        enabled: "{{ cockpit_enabled }}"
+        port: "{{ cockpit_port }}"
+        networks: "{{ cockpit_allowed_networks }}"
+        comment: Home Pi Infra SEC-03 Cockpit
+        marker: "486f6d6520506920496e667261205345432d303320436f636b706974"
+    security_ufw_probe_comment: Home Pi Infra SEC-03 probe
+    security_ufw_probe_marker: "486f6d6520506920496e667261205345432d30332070726f6265"
+    security_ufw_tuple_pattern: "(?m)^### tuple ### ([^\\r\\n]+)$"
+    security_ufw_ipv6_setting: >-
+      {{
+        security_ufw_defaults.content | b64decode
+        | regex_findall('(?m)^[ \t]*IPV6[ \t]*=[ \t]*["\x27]?(yes|no)["\x27]?[ \t]*(?:#.*)?$')
+      }}
+    security_ufw_families: >-
+      {{
+        ['0.0.0.0/0']
+        + (['::/0'] if security_ufw_ipv6_setting == ['yes']
+           and security_ufw_ipv6_kernel.stat.isdir | default(false) else [])
+      }}
+    security_ufw_rule_files:
+      0.0.0.0/0: /etc/ufw/user.rules
+      "::/0": /etc/ufw/user6.rules
+    security_ufw_current: >-
+      {%- set result = namespace(files={}) -%}
+      {%- for file in security_ufw_rules.results -%}
+      {%- set tuples = file.content | b64decode | regex_findall(security_ufw_tuple_pattern) -%}
+      {%- set result.files = result.files | combine({file.item: tuples}) -%}
+      {%- endfor -%}
+      {{ result.files }}
+    security_ufw_requests: >-
+      {%- set result = namespace(rules=[]) -%}
+      {%- for service in security_ufw_services if security_ufw_service[service].enabled | bool -%}
+      {%- set policy = security_ufw_service[service] -%}
+      {%- for target in security_ufw_families -%}
+      {%- for source in policy.networks | unique if source == 'any' or ((':' in source) == (target == '::/0')) -%}
+      {%- set result.rules = result.rules + [dict(service=service, source=source, target=target, interface='')] -%}
+      {%- endfor -%}
+      {%- if tailscale_enabled | bool -%}
+      {%- set result.rules = result.rules
+                            + [dict(service=service, source=target, target=target, interface='tailscale0')] -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {%- endfor -%}
+      {{ result.rules }}
+  block:
+    - name: Read the UFW address-family setting
+      ansible.builtin.slurp:
+        src: /etc/default/ufw
+      register: security_ufw_defaults
+
+    - name: Check the UFW address-family setting
+      ansible.builtin.assert:
+        that:
+          - security_ufw_ipv6_setting | length == 1
+        fail_msg: Cannot determine whether UFW manages IPv6.
+        quiet: true
+
+    - name: Check kernel IPv6 support
+      ansible.builtin.stat:
+        path: /proc/sys/net/ipv6
+        get_checksum: false
+        get_mime: false
+        get_attributes: false
+      register: security_ufw_ipv6_kernel
+
+    - name: Validate the Cockpit port before reconciling its firewall rules
+      ansible.builtin.assert:
+        that:
+          - cockpit_port is integer
+          - cockpit_port >= 1024 and cockpit_port <= 65535
+          - cockpit_port != security_ssh_port
+        fail_msg: Cockpit port is invalid or reserved by another service.
+        quiet: true
+      when:
+        - "'cockpit' in security_ufw_services"
+        - cockpit_enabled | bool
+
+    - name: Read the stored UFW rule tuples
+      ansible.builtin.slurp:
+        src: "{{ security_ufw_rule_files[item] }}"
+      loop: "{{ security_ufw_families }}"
+      register: security_ufw_rules
+
+    - name: Normalize desired rules using UFW without changing them
+      ansible.builtin.command:
+        argv: >-
+          {{
+            ['ufw', '--dry-run', 'allow', 'in']
+            + (['on', item.interface] if item.interface else [])
+            + ['proto', 'tcp', 'from', item.source, 'to', item.target, 'port',
+               security_ufw_service[item.service].port | string, 'comment', security_ufw_probe_comment]
+          }}
+        expand_argument_vars: false
+      loop: "{{ security_ufw_requests }}"
+      register: security_ufw_probes
+      changed_when: false
+      check_mode: false
+
+    - name: Verify that UFW normalized exactly one rule per request
+      ansible.builtin.assert:
+        that:
+          - security_ufw_probe_tuple | length == 1
+          - security_ufw_probe_fields | length == 8
+          - security_ufw_probe_fields[:3] == ['allow', 'tcp', security_ufw_service[item.item.service].port | string]
+          - security_ufw_probe_fields[3] == item.item.target
+          - security_ufw_probe_fields[4] == 'any'
+          - security_ufw_probe_fields[6] == ('in_tailscale0' if item.item.interface else 'in')
+        fail_msg: UFW did not identify an unambiguous rule. Service rules were left untouched.
+        quiet: true
+      vars:
+        security_ufw_probe_fields: "{{ security_ufw_probe_tuple[0].split() }}"
+        security_ufw_probe_tuple: >-
+          {{
+            item.stdout | regex_findall(security_ufw_tuple_pattern)
+            | select('search', ' comment=' + security_ufw_probe_marker + '$') | list
+          }}
+      loop: "{{ security_ufw_probes.results }}"
+      loop_control:
+        label: "{{ item.item.service }} {{ item.item.source }} -> {{ item.item.target }}"
+
+    - name: Plan additions and removals by rule tuple and exact owner
+      ansible.builtin.set_fact:
+        security_ufw_changes: >-
+          {%- set plan = namespace(desired=[], add=[], remove=[]) -%}
+          {%- for probe in security_ufw_probes.results -%}
+          {%- set request = probe.item -%}
+          {%- set policy = security_ufw_service[request.service] -%}
+          {%- set preview = probe.stdout | regex_findall(security_ufw_tuple_pattern) -%}
+          {%- set probe_tuple = preview | select('search', ' comment=' + security_ufw_probe_marker + '$') | first -%}
+          {%- set fields = probe_tuple.split() -%}
+          {%- set desired = (fields[:7] + ['comment=' + policy.marker]) | join(' ') -%}
+          {%- if desired not in plan.desired
+                and preview | length == (security_ufw_current[request.target] | length) + 1 -%}
+          {%- set plan.add = plan.add + [dict(fields=fields[:7], owner=request.service, delete=false)] -%}
+          {%- endif -%}
+          {%- set plan.desired = plan.desired + [desired] -%}
+          {%- endfor -%}
+          {%- for target, tuples in security_ufw_current.items() -%}
+          {%- for rule in tuples if rule not in plan.desired -%}
+          {%- set fields = rule.split() -%}
+          {%- if tuples | select('equalto', rule) | list | length == 1
+                and fields | length == 8 and fields[0:2] == ['allow', 'tcp'] and fields[3:5] == [target, 'any']
+                and fields[5] is match('^[0-9A-Fa-f:.]+(?:/[0-9]+)?$')
+                and (fields[6] == 'in' or (fields[6] == 'in_tailscale0' and fields[5] == target)) -%}
+          {%- for service in security_ufw_services if fields[7] == 'comment=' + security_ufw_service[service].marker -%}
+          {%- if (service == 'samba' and fields[2] == '445')
+                or (service == 'cockpit' and fields[2] is match('^[0-9]{4,5}$')
+                    and 1024 <= fields[2] | int <= 65535) -%}
+          {%- set plan.remove = plan.remove + [dict(fields=fields[:7], owner=service, delete=true)] -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {%- endfor -%}
+          {{ plan.add + plan.remove }}
+
+    - name: Confirm stored rules have not changed since planning
+      ansible.builtin.slurp:
+        src: "{{ security_ufw_rule_files[item.item] }}"
+      loop: "{{ security_ufw_rules.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      register: security_ufw_recheck
+      failed_when: security_ufw_recheck.content | default('') != item.content
+      when: security_ufw_changes | length > 0
+
+    - name: Apply only verified service rule changes
+      community.general.ufw:
+        rule: allow
+        proto: tcp
+        port: "{{ item.fields[2] }}"
+        to_ip: "{{ item.fields[3] }}"
+        from_ip: "{{ item.fields[5] }}"
+        interface: "{{ 'tailscale0' if item.fields[6] == 'in_tailscale0' else omit }}"
+        direction: "{{ 'in' if item.fields[6] == 'in_tailscale0' else omit }}"
+        comment: "{{ security_ufw_service[item.owner].comment }}"
+        delete: "{{ item.delete }}"
+      loop: "{{ security_ufw_changes }}"
+      loop_control:
+        label: "{{ item.owner }} {{ item.fields[5] }} -> {{ item.fields[3] }}:{{ item.fields[2] }}"
