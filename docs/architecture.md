@@ -36,9 +36,13 @@ Bootstrap prepares the eight top-level directories with `root:root` and mode `07
 
 ## Configuration and entry points
 
-The platform defaults in `config/defaults/` are grouped by system, infrastructure, storage, Docker, security, Tailscale, Samba, Cockpit and backup. Use [config/config.example.yaml](../config/config.example.yaml) to prepare the host overrides and set the UUID of the already formatted SSD. Samba and Cockpit are opt-in through `samba_enabled` and `cockpit_enabled`. Restic and its timer retain their existing enable flags. The Tailscale client retains its existing provisioning and operator enrollment flow.
+The platform defaults in `config/defaults/` are grouped by system, infrastructure, storage, Docker, security, Tailscale, Samba, Cockpit and backup. Use [config/config.example.yaml](../config/config.example.yaml) to prepare the host overrides and set the UUID of the already formatted SSD. Samba and Cockpit are opt-in through `samba_enabled` and `cockpit_enabled`. Restic and its timer retain their existing enable flags. Tailscale enrollment can use an optional protected key file or the existing manual `just tailscale-login` command.
 
-`just bootstrap` provisions Ubuntu, the SSD and enabled infrastructure components. `just deploy` runs a read-only readiness check for the mounted SSD, all eight physical directories and their filesystem UUIDs, the active runtime units, and the paths used by Docker and containerd. It checks the Compose plugin with `docker compose version`.
+`just bootstrap` provisions Ubuntu, the SSD and enabled infrastructure components. `just deploy` runs a read-only readiness check for the mounted SSD, all eight physical directories and their filesystem UUIDs, the active runtime units, and the paths used by Docker and containerd. It checks the Compose plugin with `docker compose version`. Use `just version`, `just update VERSION`, `just rollback VERSION` and `just doctor` for release lifecycle and read-only diagnostics. See [installation](installation.md) and [recovery](recovery.md).
+
+### Security defaults
+
+SSH listens on port 22 by default, permits public-key authentication, disables password and keyboard-interactive authentication, denies root login and empty passwords, and disables X11 forwarding. UFW defaults to deny incoming and allow outgoing traffic while retaining managed SSH and Tailscale access. Docker defaults published ports to loopback on the default bridge and newly created user-defined bridge networks; explicit host IP bindings in independent Compose projects remain available. Tailscale does not accept tailnet DNS or subnet routes during automatic enrollment. Samba, Cockpit and Restic remain optional; enable only the services you intend to expose or use.
 
 `just config-check` checks the defaults and example. To additionally check an existing host override file before provisioning, run `uv run --locked python scripts/validate-config.py /etc/home-pi-infra/config.yaml` from the checkout with permission to read the file. This check rejects duplicate and unknown keys, including retired keys. The Ansible host configuration loader itself remains unchanged.
 

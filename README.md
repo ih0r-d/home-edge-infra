@@ -6,4 +6,7 @@ An Ansible-managed Personal Edge Server foundation for Raspberry Pi 5 and Ubuntu
 
 - [Architecture, configuration and migration](docs/architecture.md)
 - [Архітектура, конфігурація та міграція](docs/architecture.uk.md)
+- [Installation](docs/installation.md) · [Встановлення](docs/installation.uk.md)
+- [Updates and recovery](docs/recovery.md) · [Оновлення та відновлення](docs/recovery.uk.md)
+- [Raspberry Pi acceptance checklist](docs/acceptance.md) · [Приймальний список Raspberry Pi](docs/acceptance.uk.md)
 - [Historical repository audit](docs/audit/en/README.md)
