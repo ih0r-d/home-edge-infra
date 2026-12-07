@@ -1,4 +1,10 @@
 {
+  "ip": "127.0.0.1",
+  "default-network-opts": {
+    "bridge": {
+      "com.docker.network.bridge.host_binding_ipv4": "127.0.0.1"
+    }
+  },
   "data-root": {{ docker_data_root | to_json }},
   "log-driver": {{ docker_log_driver | to_json }},
   "log-opts": {
