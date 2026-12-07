@@ -18,6 +18,9 @@ readonly JUST_VERSION="1.59.0"
 version=""
 config_source=""
 tailscale_key_source=""
+lifecycle_operation="install"
+reuse_installed_release=false
+provisioning_started=false
 temporary_root=""
 staging_directory=""
 config_stage=""
@@ -69,6 +72,9 @@ on_exit() {
     cleanup_resources || status=1
     if (( status != 0 )); then
         printf 'Home Pi Infra installation failed. Temporary credentials were cleaned up where possible.\n' >&2
+        if [[ "$provisioning_started" == true ]]; then
+            printf 'Provisioning may have partially changed system state; the active release pointer was not switched. Review the failure before retrying.\n' >&2
+        fi
     fi
     exit "$status"
 }
@@ -94,6 +100,15 @@ while (($#)); do
             tailscale_key_source=$2
             shift 2
             ;;
+        --lifecycle-operation)
+            (($# >= 2)) || { usage >&2; exit 2; }
+            lifecycle_operation=$2
+            shift 2
+            ;;
+        --reuse-installed-release)
+            reuse_installed_release=true
+            shift
+            ;;
         --help|-h)
             usage
             exit 0
@@ -104,6 +119,11 @@ while (($#)); do
             ;;
     esac
 done
+
+[[ "$lifecycle_operation" == install || "$lifecycle_operation" == update || "$lifecycle_operation" == rollback ]] \
+    || fail "invalid internal lifecycle operation"
+[[ "$reuse_installed_release" == false || "$lifecycle_operation" == rollback ]] \
+    || fail "installed release reuse is only valid for rollback"
 
 [[ -n "$version" ]] || { usage >&2; fail "--version is required"; }
 [[ -n "$config_source" ]] || { usage >&2; fail "--config is required"; }
@@ -187,6 +207,18 @@ if [[ -e "$CURRENT_LINK" || -L "$CURRENT_LINK" ]]; then
         || fail "the current release link must point to an existing version under $RELEASES_ROOT"
 fi
 
+release_directory="$RELEASES_ROOT/$version"
+if [[ "$reuse_installed_release" == true ]]; then
+    [[ -d "$release_directory" && ! -L "$release_directory" ]] \
+        || fail "release $version is not installed as a physical release directory"
+    [[ -f "$release_directory/.release.sha256" && ! -L "$release_directory/.release.sha256" \
+        && -f "$release_directory/VERSION" && ! -L "$release_directory/VERSION" ]] \
+        || fail "release $version does not have a verified installer marker"
+    [[ "$(cat "$release_directory/VERSION")" == "$version" ]] \
+        || fail "installed release version does not match $version"
+    release_digest=$(cat "$release_directory/.release.sha256")
+    [[ "$release_digest" =~ ^[0-9a-fA-F]{64}$ ]] || fail "installed release marker is invalid"
+else
 temporary_root=$(mktemp -d /tmp/home-pi-infra-install.XXXXXX)
 archive_name="home-pi-infra-${version}.tar.gz"
 release_url="https://github.com/${REPOSITORY}/releases/download/v${version}"
@@ -203,7 +235,6 @@ read -r archive_digest listed_archive extra_checksum_field < "$temporary_root/SH
 printf '%s  %s\n' "$archive_digest" "$archive_name" > "$temporary_root/verified.SHA256SUMS"
 (cd "$temporary_root" && sha256sum --check --strict verified.SHA256SUMS)
 
-release_directory="$RELEASES_ROOT/$version"
 staging_directory=$(mktemp -d "$RELEASES_ROOT/.staging-${version}.XXXXXX")
 archive_prefix="home-pi-infra-${version}"
 LC_ALL=C tar --quoting-style=escape -tzf "$temporary_root/$archive_name" > "$temporary_root/archive-paths"
@@ -252,11 +283,14 @@ else
     mv -- "$staging_directory" "$release_directory"
     staging_directory=""
 fi
+fi
 
+if [[ "$reuse_installed_release" == false ]]; then
 (
-    cd "$release_directory"
-    just dependencies
-)
+        cd "$release_directory"
+        just dependencies
+    )
+fi
 
 config_stage=$(mktemp "$CONFIG_ROOT/.config.yaml.XXXXXX")
 install -o root -g root -m 0600 -- "$config_source" "$config_stage"
@@ -295,6 +329,7 @@ if [[ -n "$tailscale_key_source" ]]; then
     install -o root -g root -m 0600 -- "$tailscale_key_source" "$TAILSCALE_KEY_PATH"
 fi
 
+provisioning_started=true
 (
     cd "$release_directory/ansible"
     ANSIBLE_COLLECTIONS_PATH="$release_directory/ansible/collections" \
@@ -314,4 +349,8 @@ temporary_link=""
 
 cleanup_resources
 trap - EXIT HUP INT TERM
-printf 'Home Pi Infra %s installed and verified successfully.\n' "$version"
+case "$lifecycle_operation" in
+    install) printf 'Home Pi Infra %s installed and verified successfully.\n' "$version" ;;
+    update) printf 'Home Pi Infra updated to %s and verified successfully.\n' "$version" ;;
+    rollback) printf 'Home Pi Infra rolled back to %s and verified successfully.\n' "$version" ;;
+esac
