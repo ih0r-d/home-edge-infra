@@ -162,7 +162,7 @@ command -v flock >/dev/null 2>&1 || fail "flock is required to protect installat
 exec 9>"$LOCK_PATH"
 flock -n 9 || fail "another Home Pi Infra installation is running"
 
-export PATH="/usr/local/bin:/usr/bin:/bin"
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install --yes --no-install-recommends ca-certificates curl python3 python3-venv util-linux
