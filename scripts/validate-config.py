@@ -1,8 +1,10 @@
-
 #!/usr/bin/env python3
 
 """Validate modular infrastructure configuration."""
 
+import argparse
+import re
+import stat
 import sys
 from pathlib import Path
 
@@ -12,6 +14,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULTS_DIR = ROOT / "config" / "defaults"
 EXAMPLE_FILE = ROOT / "config" / "config.example.yaml"
+UUID_PATTERN = re.compile(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
 
 
 class UniqueKeyLoader(yaml.SafeLoader):
@@ -25,12 +28,10 @@ class UniqueKeyLoader(yaml.SafeLoader):
             key = self.construct_object(key_node, deep=deep)
 
             if not isinstance(key, str):
-                raise ValueError(
-                    f"Invalid configuration key: {key!r}"
-                )
+                raise ValueError("Configuration keys must be strings")
 
             if key in mapping:
-                raise ValueError(f"Duplicate YAML key: {key}")
+                raise ValueError(f"Duplicate YAML key: {key!r}")
 
             mapping[key] = self.construct_object(
                 value_node, deep=deep
@@ -53,7 +54,7 @@ def load_mapping(path: Path) -> dict:
     return data
 
 
-def validate_defaults() -> dict[str, Path]:
+def validate_defaults(*, verbose: bool) -> dict[str, object]:
     """Validate configuration keys across all defaults."""
 
     files = sorted(DEFAULTS_DIR.glob("*.yaml"))
@@ -61,30 +62,35 @@ def validate_defaults() -> dict[str, Path]:
     if not files:
         raise ValueError("No configuration defaults found")
 
-    keys: dict[str, Path] = {}
+    defaults: dict[str, object] = {}
+    key_sources: dict[str, Path] = {}
 
     for path in files:
         data = load_mapping(path)
 
         for key in data:
-            if key in keys:
+            if key in key_sources:
                 raise ValueError(
                     f"Duplicate key '{key}': "
-                    f"{keys[key].name} and {path.name}"
+                    f"{key_sources[key].name} and {path.name}"
                 )
 
-            keys[key] = path
+            key_sources[key] = path
 
-        print(f"  OK  {path.name} ({len(data)} keys)")
+        defaults.update(data)
+        if verbose:
+            print(f"  OK  {path.name} ({len(data)} keys)")
 
-    return keys
+    return defaults
 
 
 def validate_overrides(
     path: Path,
-    defaults: dict[str, Path],
-) -> None:
-    """Reject unknown override keys."""
+    defaults: dict[str, object],
+    *,
+    allow_empty_uuid: bool = False,
+) -> int:
+    """Validate override keys and types against the modular defaults."""
 
     overrides = load_mapping(path)
     unknown = sorted(overrides.keys() - defaults.keys())
@@ -92,22 +98,82 @@ def validate_overrides(
     if unknown:
         raise ValueError(
             f"{path.name}: unknown configuration keys: "
-            f"{', '.join(unknown)}"
+            f"{', '.join(map(repr, unknown))}"
         )
 
-    print(f"  OK  {path.name} ({len(overrides)} overrides)")
+    for key, value in overrides.items():
+        expected_type = type(defaults[key])
+        if type(value) is not expected_type:
+            raise ValueError(f"{path.name}: {key} must be of type {expected_type.__name__}")
+
+        if isinstance(value, list) and any(not isinstance(item, str) for item in value):
+            raise ValueError(f"{path.name}: {key} must be a list of strings")
+
+    if "storage_device_uuid" in overrides:
+        storage_uuid = overrides["storage_device_uuid"]
+        if not (allow_empty_uuid and storage_uuid == "") and not UUID_PATTERN.fullmatch(storage_uuid):
+            raise ValueError(f"{path.name}: storage_device_uuid must be a filesystem UUID in 8-4-4-4-12 form")
+
+    return len(overrides)
+
+
+def trusted_host_config_exists(path: Path) -> bool:
+    """Validate the host file and its existing path components without following links."""
+
+    if path.anchor != "/" or ".." in path.parts:
+        raise ValueError("Host configuration must use an absolute path without parent traversal")
+
+    for component in [*reversed(path.parents), path]:
+        try:
+            metadata = component.lstat()
+        except FileNotFoundError:
+            return False
+
+        if stat.S_ISLNK(metadata.st_mode):
+            raise ValueError(f"{component}: symbolic links are not allowed")
+
+        if component == path:
+            if not stat.S_ISREG(metadata.st_mode):
+                raise ValueError(f"{component}: expected a regular file")
+        elif not stat.S_ISDIR(metadata.st_mode):
+            raise ValueError(f"{component}: expected a directory")
+
+        if metadata.st_uid != 0 or metadata.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+            raise ValueError(f"{component}: must be owned by root and writable only by its owner")
+
+    return True
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host-config", type=Path, help="validate the controller's host configuration and its path")
+    parser.add_argument("overrides", nargs="*", type=Path, help="validate additional configuration files")
+    args = parser.parse_args()
+    if args.host_config is not None and args.overrides:
+        parser.error("--host-config cannot be combined with positional configuration files")
+
     try:
-        defaults = validate_defaults()
+        defaults = validate_defaults(verbose=args.host_config is None)
 
-        validate_overrides(EXAMPLE_FILE, defaults)
+        if args.host_config is not None:
+            if not trusted_host_config_exists(args.host_config):
+                print("absent")
+                return 0
 
-        for argument in sys.argv[1:]:
-            validate_overrides(Path(argument), defaults)
+            validate_overrides(args.host_config, defaults)
+            print("present")
+            return 0
 
-    except (OSError, ValueError, yaml.YAMLError) as error:
+        for path in [EXAMPLE_FILE, *args.overrides]:
+            count = validate_overrides(path, defaults, allow_empty_uuid=path.resolve() == EXAMPLE_FILE)
+            print(f"  OK  {path.name} ({count} overrides)")
+
+    except yaml.YAMLError as error:
+        mark = getattr(error, "problem_mark", None)
+        location = f" at line {mark.line + 1}, column {mark.column + 1}" if mark else ""
+        print(f"ERROR: Invalid YAML{location}", file=sys.stderr)
+        return 1
+    except (OSError, ValueError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1
 

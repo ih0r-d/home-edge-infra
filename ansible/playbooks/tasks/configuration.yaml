@@ -5,21 +5,33 @@
     extensions:
       - yaml
 
-- name: Check host configuration
-  ansible.builtin.stat:
-    path: /etc/home-pi-infra/config.yaml
-    follow: false
-  register: infra_host_config
-
-- name: Validate host configuration file
-  ansible.builtin.assert:
-    that:
-      - infra_host_config.stat.isreg | default(false)
-      - not (infra_host_config.stat.islnk | default(false))
-    fail_msg: Host configuration must be a regular file.
-  when: infra_host_config.stat.exists
+- name: Validate host configuration on the controller
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_playbook_python }}"
+      - "{{ playbook_dir }}/../../scripts/validate-config.py"
+      - --host-config
+      - /etc/home-pi-infra/config.yaml
+    expand_argument_vars: false
+  delegate_to: localhost
+  become: false
+  register: infra_host_config_validation
+  changed_when: false
+  check_mode: false
 
 - name: Load host configuration
   ansible.builtin.include_vars:
     file: /etc/home-pi-infra/config.yaml
-  when: infra_host_config.stat.exists
+  when: infra_host_config_validation.stdout == 'present'
+  no_log: true
+
+- name: Require a valid storage UUID before provisioning
+  ansible.builtin.assert:
+    that:
+      - storage_device_uuid is string
+      - >-
+        storage_device_uuid is regex(
+          '[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}',
+          match_type='fullmatch')
+    fail_msg: Set storage_device_uuid to a filesystem UUID in 8-4-4-4-12 form.
+    quiet: true
