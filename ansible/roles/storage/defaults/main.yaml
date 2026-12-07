@@ -1,5 +1,5 @@
 ---
-storage_mount_options: defaults,noatime
+storage_mount_options: defaults,noatime,nofail,x-systemd.device-timeout=10s
 storage_mount_dump: "0"
 storage_mount_passno: "2"
 
