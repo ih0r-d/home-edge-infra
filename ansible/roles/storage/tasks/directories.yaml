@@ -1,4 +1,24 @@
 ---
+- name: Inspect the shared storage directory
+  ansible.builtin.stat:
+    path: "{{ storage_shared_dir }}"
+    follow: false
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  register: storage_shared_directory
+  when:
+    - not ansible_check_mode
+    - storage_shared_dir in storage_directories
+
+- name: Validate the existing shared storage directory
+  ansible.builtin.assert:
+    that:
+      - storage_shared_directory.stat.isdir | default(false)
+    fail_msg: Shared storage must be a physical directory.
+    quiet: true
+  when: storage_shared_directory.stat.exists | default(false)
+
 - name: Create infrastructure storage directories
   ansible.builtin.file:
     path: "{{ item }}"
@@ -7,4 +27,7 @@
     group: "{{ storage_directory_group }}"
     mode: "{{ storage_directory_mode }}"
   loop: "{{ storage_directories }}"
-  when: not ansible_check_mode
+  when:
+    - not ansible_check_mode
+    # Samba manages permissions on the existing shared directory.
+    - item != storage_shared_dir or not storage_shared_directory.stat.exists
