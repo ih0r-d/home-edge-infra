@@ -2,7 +2,7 @@
 security_enabled: true
 
 security_ssh_port: 22
-security_ssh_password_authentication: true
+security_ssh_password_authentication: false
 
 security_firewall_enabled: true
 security_automatic_updates_enabled: true
