@@ -1,0 +1,38 @@
+# Credentials and local configuration
+.env export-ignore
+.env.* export-ignore
+.env.example -export-ignore
+secrets/ export-ignore
+**/secrets/** export-ignore
+secrets.yaml export-ignore
+config/secrets.yaml export-ignore
+*.pem export-ignore
+*.key export-ignore
+*.agekey export-ignore
+
+# Local development artifacts
+.ansible/ export-ignore
+.venv/ export-ignore
+**/.ansible/** export-ignore
+**/.venv/** export-ignore
+__pycache__/ export-ignore
+**/__pycache__/** export-ignore
+*.py[cod] export-ignore
+.pytest_cache/ export-ignore
+**/.pytest_cache/** export-ignore
+dist/ export-ignore
+**/dist/** export-ignore
+build/ export-ignore
+**/build/** export-ignore
+node_modules/ export-ignore
+**/node_modules/** export-ignore
+target/ export-ignore
+**/target/** export-ignore
+.idea/ export-ignore
+.vscode/ export-ignore
+.DS_Store export-ignore
+*.log export-ignore
+*.tmp export-ignore
+*.bak export-ignore
+*.swp export-ignore
+*.retry export-ignore

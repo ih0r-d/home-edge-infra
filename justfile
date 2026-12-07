@@ -10,6 +10,7 @@ import 'just/storage.just'
 import 'just/administration.just'
 import 'just/backup.just'
 import 'just/deployment.just'
+import 'just/release.just'
 
 ansible_dir := justfile_directory() / "ansible"
 

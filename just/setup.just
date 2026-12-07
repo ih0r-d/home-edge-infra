@@ -1,4 +1,6 @@
 
+export ANSIBLE_COLLECTIONS_PATH := env_var_or_default("ANSIBLE_COLLECTIONS_PATH", justfile_directory() / "ansible" / "collections")
+
 # Synchronize project dependencies
 [group('setup')]
 dependencies:
