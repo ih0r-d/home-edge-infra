@@ -10,11 +10,11 @@ Keep the configuration outside Git. The installer validates it, installs it as r
 
 ## Install a release
 
-Run the installer on the Pi, replacing `0.1.0` with a published release version:
+Run the installer on the Pi, replacing `0.1.1` with a published release version:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-pi-infra/v0.1.0/install.sh \
-  | sudo bash -s -- --version 0.1.0 --config "$HOME/config.yaml"
+curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-pi-infra/v0.1.1/install.sh \
+  | sudo bash -s -- --version 0.1.1 --config "$HOME/config.yaml"
 ```
 
 The installer checks Ubuntu 24.04 ARM64, verifies the release archive against `SHA256SUMS`, prepares dependencies and runs the existing Ansible bootstrap and readiness playbooks. A successful message appears only after readiness passes and `/opt/home-pi-infra/current` is switched to the installed release.
@@ -23,8 +23,8 @@ To enroll a new Tailscale node automatically, provide a protected file containin
 
 ```bash
 chmod 600 "$HOME/tailscale.auth-key"
-curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-pi-infra/v0.1.0/install.sh \
-  | sudo bash -s -- --version 0.1.0 --config "$HOME/config.yaml" \
+curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-pi-infra/v0.1.1/install.sh \
+  | sudo bash -s -- --version 0.1.1 --config "$HOME/config.yaml" \
       --tailscale-auth-key-file "$HOME/tailscale.auth-key"
 ```
 

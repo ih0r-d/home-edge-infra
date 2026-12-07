@@ -23,5 +23,6 @@ base_packages:
   - pciutils
   - smartmontools
   - systemd-timesyncd
+  - avahi-daemon
 
 base_timesync_enabled: true

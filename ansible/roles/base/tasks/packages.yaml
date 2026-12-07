@@ -5,3 +5,9 @@
     state: present
     update_cache: true
     cache_valid_time: "{{ base_apt_cache_valid_time }}"
+
+- name: Enable and start Avahi mDNS service
+  ansible.builtin.systemd_service:
+    name: avahi-daemon.service
+    enabled: true
+    state: started

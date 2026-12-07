@@ -20,6 +20,28 @@
   community.general.ufw:
     logging: "{{ security_firewall_logging }}"
 
+- name: Allow mDNS multicast on Ethernet and Wi-Fi interfaces
+  community.general.ufw:
+    rule: allow
+    proto: udp
+    port: "5353"
+    to_ip: "{{ item.1 }}"
+    interface: "{{ item.0 }}"
+    direction: in
+    comment: Home Pi Infra mDNS
+  loop: >-
+    {{
+      ansible_interfaces
+      | difference(['lo'])
+      | product(['224.0.0.251', 'ff02::fb'])
+      | list
+    }}
+  loop_control:
+    label: "{{ item.0 }} -> {{ item.1 }}"
+  when:
+    - (hostvars[inventory_hostname].get('ansible_' ~ item.0, {}).get('type', '')) == 'ether'
+    - item.0 is not match('^(lo|docker|br|veth|tailscale)')
+
 - name: Import service firewall reconciliation
   ansible.builtin.import_tasks: firewall-services.yaml
 
