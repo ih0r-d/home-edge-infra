@@ -19,26 +19,126 @@
       - tailscale
       - status
       - --json
+      - --peers=false
   register: tailscale_runtime_status
   changed_when: false
   failed_when: false
+  no_log: true
   when: not ansible_check_mode
 
-- name: Display Tailscale runtime state
-  ansible.builtin.debug:
-    msg:
-      hostname: "{{ tailscale_hostname }}"
-      backend_state: >-
-        {{ (tailscale_runtime_status.stdout | from_json).BackendState }}
+- name: Inspect Tailscale enrollment state
   when:
     - not ansible_check_mode
     - tailscale_runtime_status.rc == 0
     - tailscale_runtime_status.stdout | length > 0
+  block:
+    - name: Extract Tailscale enrollment state
+      ansible.builtin.set_fact:
+        tailscale_backend_state: "{{ tailscale_status_json.BackendState }}"
+        tailscale_enrollment_candidate: >-
+          {{ tailscale_status_json.BackendState == 'NeedsLogin'
+             and (tailscale_status_json.HaveNodeKey | default(false)) is false
+             and (tailscale_status_json.AuthURL | default('')) == '' }}
+      vars:
+        tailscale_status_json: "{{ tailscale_runtime_status.stdout | from_json }}"
+      no_log: true
 
-- name: Display Tailscale authentication instructions
-  ansible.builtin.debug:
-    msg: >-
-      If this device is not authenticated,
-      run sudo tailscale up --hostname={{ tailscale_hostname }}
-      after bootstrap.
-  when: not ansible_check_mode
+    - name: Display Tailscale runtime state
+      ansible.builtin.debug:
+        msg:
+          hostname: "{{ tailscale_hostname }}"
+          backend_state: "{{ tailscale_backend_state }}"
+
+    - name: Check for optional Tailscale enrollment credentials
+      when: tailscale_enrollment_candidate
+      vars:
+        tailscale_auth_key_path: /run/home-pi-infra/tailscale.auth-key
+      block:
+        - name: Inspect Tailscale authentication key parent directories
+          ansible.builtin.stat:
+            path: "{{ item }}"
+            follow: false
+            get_attributes: false
+            get_checksum: false
+            get_mime: false
+          loop:
+            - /run
+            - /run/home-pi-infra
+          register: tailscale_auth_key_parents
+          failed_when: >-
+            tailscale_auth_key_parents.stat is not defined
+            or (tailscale_auth_key_parents.stat.exists and
+                (not tailscale_auth_key_parents.stat.isdir
+                 or tailscale_auth_key_parents.stat.uid != 0
+                 or tailscale_auth_key_parents.stat.gid != 0
+                 or tailscale_auth_key_parents.stat.wgrp
+                 or tailscale_auth_key_parents.stat.woth
+                 or (item != '/run' and tailscale_auth_key_parents.stat.mode != '0700')))
+
+        - name: Inspect Tailscale authentication key file
+          ansible.builtin.stat:
+            path: "{{ tailscale_auth_key_path }}"
+            follow: false
+            get_attributes: false
+            get_checksum: false
+            get_mime: false
+          register: tailscale_auth_key_file
+
+        - name: Enroll Tailscale with a supplied authentication key
+          when: tailscale_auth_key_file.stat.exists
+          block:
+            - name: Validate Tailscale authentication key file
+              ansible.builtin.assert:
+                that:
+                  - not tailscale_auth_key_file.stat.islnk
+                  - tailscale_auth_key_file.stat.isreg
+                  - tailscale_auth_key_file.stat.uid == 0
+                  - tailscale_auth_key_file.stat.gid == 0
+                  - tailscale_auth_key_file.stat.mode == '0600'
+                  - tailscale_auth_key_file.stat.size > 0
+                fail_msg: Tailscale authentication key must be a non-empty root-owned regular file with mode 0600.
+
+            - name: Inspect saved Tailscale profiles
+              ansible.builtin.command:
+                argv:
+                  - tailscale
+                  - switch
+                  - --list
+                  - --json
+              register: tailscale_saved_profiles
+              changed_when: false
+              no_log: true
+
+            - name: Enroll a new Tailscale node
+              when: (tailscale_saved_profiles.stdout | from_json) == []
+              no_log: true
+              block:
+                - name: Verify Tailscale authentication key is not blank
+                  ansible.builtin.command:
+                    argv:
+                      - grep
+                      - -q
+                      - --
+                      - '[^[:space:]]'
+                      - "{{ tailscale_auth_key_path }}"
+                  changed_when: false
+
+                - name: Authenticate Tailscale using the key file
+                  ansible.builtin.command:
+                    argv:
+                      - tailscale
+                      - up
+                      - "--auth-key=file:{{ tailscale_auth_key_path }}"
+                      - "--hostname={{ tailscale_hostname }}"
+                      - --accept-dns=false
+                      - --accept-routes=false
+                      - --timeout=60s
+                    expand_argument_vars: false
+                  changed_when: true
+
+    - name: Display Tailscale authentication instructions
+      ansible.builtin.debug:
+        msg: Run just tailscale-login on the host to authenticate Tailscale manually.
+      when:
+        - tailscale_backend_state == 'NeedsLogin'
+        - not tailscale_enrollment_candidate or not tailscale_auth_key_file.stat.exists

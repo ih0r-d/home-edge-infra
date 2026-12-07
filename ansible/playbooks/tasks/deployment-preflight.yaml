@@ -134,7 +134,7 @@
       - -lname
       - "*/io.containerd.metadata.v1.bolt/meta.db"
       - -printf
-      - '%l\n'
+      - "%l\\n"
     expand_argument_vars: false
   register: deployment_containerd_metadata
   changed_when: false
