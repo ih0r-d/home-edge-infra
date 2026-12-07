@@ -168,8 +168,8 @@ apt-get update
 apt-get install --yes --no-install-recommends ca-certificates curl python3 python3-venv util-linux
 
 if ! command -v uv >/dev/null 2>&1 || [[ "$(uv --version | awk '{print $2}')" != "$UV_VERSION" ]]; then
-    curl --fail --silent --show-error --location https://astral.sh/uv/install.sh \
-        | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 UV_VERSION="$UV_VERSION" sh
+    curl --fail --silent --show-error --location "https://astral.sh/uv/${UV_VERSION}/install.sh" \
+        | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh
 fi
 if ! command -v just >/dev/null 2>&1 || [[ "$(just --version | awk '{print $2}')" != "$JUST_VERSION" ]]; then
     curl --fail --silent --show-error --location https://just.systems/install.sh \

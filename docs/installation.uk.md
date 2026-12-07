@@ -10,11 +10,11 @@ Home Pi Infra потребує вже відформатований SSD ext4, �
 
 ## Встановлення релізу
 
-Запустіть інсталятор на Pi, замінивши `0.1.1` на опубліковану версію:
+Запустіть інсталятор на Pi, замінивши `0.1.2` на опубліковану версію:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-pi-infra/v0.1.1/install.sh \
-  | sudo bash -s -- --version 0.1.1 --config "$HOME/config.yaml"
+curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-pi-infra/v0.1.2/install.sh \
+  | sudo bash -s -- --version 0.1.2 --config "$HOME/config.yaml"
 ```
 
 Інсталятор перевіряє Ubuntu 24.04 ARM64, звіряє архів релізу з `SHA256SUMS`, готує залежності та запускає наявні playbook-и Ansible для bootstrap і перевірки готовності. Повідомлення про успіх з’являється лише після успішної перевірки й перемикання `/opt/home-pi-infra/current` на встановлений реліз.
@@ -23,8 +23,8 @@ curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-pi-infra/v0.1.1/install
 
 ```bash
 chmod 600 "$HOME/tailscale.auth-key"
-curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-pi-infra/v0.1.1/install.sh \
-  | sudo bash -s -- --version 0.1.1 --config "$HOME/config.yaml" \
+curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-pi-infra/v0.1.2/install.sh \
+  | sudo bash -s -- --version 0.1.2 --config "$HOME/config.yaml" \
       --tailscale-auth-key-file "$HOME/tailscale.auth-key"
 ```
 
