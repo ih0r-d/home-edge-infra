@@ -20,6 +20,7 @@ config_source=""
 tailscale_key_source=""
 lifecycle_operation="install"
 reuse_installed_release=false
+verbose=false
 provisioning_started=false
 temporary_root=""
 staging_directory=""
@@ -27,10 +28,19 @@ config_stage=""
 temporary_link=""
 temporary_key_created=false
 temporary_key_directory_created=false
+active_stage_pid=""
+active_reader_pid=""
+stage_output_directory=""
+terminal_progress_active=false
+operation_log=""
+progress_plan=("System requirements" "Base tools" "Toolchain" "Release download" "Release integrity" "Release extraction" "Dependencies" "Configuration" "Bootstrap" "Readiness" "Activation")
+completed_stages=("")
+disabled_stages=("")
+current_stage=""
 
 usage() {
     cat <<'EOF'
-Usage: install.sh --version VERSION --config PATH [--tailscale-auth-key-file PATH]
+Usage: install.sh --version VERSION --config PATH [--tailscale-auth-key-file PATH] [--verbose]
 EOF
 }
 
@@ -40,6 +50,24 @@ fail() {
 }
 
 cleanup_resources() {
+    if [[ "$terminal_progress_active" == true ]]; then
+        printf '\r\033[K' >&2
+        terminal_progress_active=false
+    fi
+    if [[ -n "$active_stage_pid" ]]; then
+        kill -TERM "$active_stage_pid" 2>/dev/null || true
+        wait "$active_stage_pid" 2>/dev/null || true
+        active_stage_pid=""
+    fi
+    if [[ -n "$active_reader_pid" ]]; then
+        kill -TERM "$active_reader_pid" 2>/dev/null || true
+        wait "$active_reader_pid" 2>/dev/null || true
+        active_reader_pid=""
+    fi
+    if [[ -n "$stage_output_directory" && -d "$stage_output_directory" ]]; then
+        rm -rf -- "$stage_output_directory"
+        stage_output_directory=""
+    fi
     if [[ "$temporary_key_created" == true ]]; then
         rm -f -- "$TAILSCALE_KEY_PATH"
         temporary_key_created=false
@@ -66,12 +94,76 @@ cleanup_resources() {
     fi
 }
 
+stage_token() {
+    case "$1" in
+        "System requirements") printf 'System' ;;
+        "Base tools") printf 'Tools' ;;
+        "Toolchain") printf 'Toolchain' ;;
+        "Release download") printf 'Download' ;;
+        "Release integrity") printf 'Verify' ;;
+        "Release extraction") printf 'Extract' ;;
+        "Dependencies") printf 'Deps' ;;
+        "Configuration") printf 'Config' ;;
+        "Bootstrap") printf 'Bootstrap' ;;
+        "Readiness") printf 'Readiness' ;;
+        "Activation") printf 'Activate' ;;
+        *) printf '%s' "$1" ;;
+    esac
+}
+
+draw_install_progress() {
+    local done_count=0 total_count=0 stage
+    for stage in "${progress_plan[@]}"; do
+        if [[ " ${disabled_stages[*]} " != *" $stage "* ]]; then
+            ((total_count += 1))
+            if [[ " ${completed_stages[*]} " == *" $stage "* ]]; then ((done_count += 1)); fi
+        fi
+    done
+    [[ "$progress_tty" != true || -z "$current_stage" ]] && return 0
+    printf '\r\033[K[%d/%d] %s running %s' "$done_count" "$total_count" \
+        "$(stage_token "$current_stage")" "${progress_frames[progress_frame]}"
+}
+
+install_progress_counts() {
+    progress_done=0
+    progress_total=0
+    local stage
+    for stage in "${progress_plan[@]}"; do
+        if [[ " ${disabled_stages[*]} " != *" $stage "* ]]; then
+            ((progress_total += 1))
+            if [[ " ${completed_stages[*]} " == *" $stage "* ]]; then ((progress_done += 1)); fi
+        fi
+    done
+}
+
+mark_stage_complete() {
+    local stage=$1
+    completed_stages+=("$stage")
+    current_stage=""
+    if [[ "$progress_tty" == true ]]; then
+        install_progress_counts
+        printf '\r\033[K  ✓ %s completed [%d/%d]\n' "$stage" "$progress_done" "$progress_total"
+    else
+        local done_count=0 total_count=0 item
+        for item in "${progress_plan[@]}"; do
+            if [[ " ${disabled_stages[*]} " != *" $item "* ]]; then
+                ((total_count += 1))
+                if [[ " ${completed_stages[*]} " == *" $item "* ]]; then ((done_count += 1)); fi
+            fi
+        done
+        printf '  ✓ %s [%d/%d]\n' "$stage" "$done_count" "$total_count"
+    fi
+}
+
 on_exit() {
     local status=$?
     trap - EXIT HUP INT TERM
     cleanup_resources || status=1
     if (( status != 0 )); then
         printf 'Home Pi Infra installation failed. Temporary credentials were cleaned up where possible.\n' >&2
+        if [[ -n "$operation_log" && -f "$operation_log" ]]; then
+            printf 'Diagnostics: %s\n' "$operation_log" >&2
+        fi
         if [[ "$provisioning_started" == true ]]; then
             printf 'Provisioning may have partially changed system state; the active release pointer was not switched. Review the failure before retrying.\n' >&2
         fi
@@ -107,6 +199,10 @@ while (($#)); do
             ;;
         --reuse-installed-release)
             reuse_installed_release=true
+            shift
+            ;;
+        --verbose)
+            verbose=true
             shift
             ;;
         --help|-h)
@@ -162,21 +258,116 @@ command -v flock >/dev/null 2>&1 || fail "flock is required to protect installat
 exec 9>"$LOCK_PATH"
 flock -n 9 || fail "another Home Pi Infra installation is running"
 
+[[ ! -L /var/log/home-pi-infra ]] || fail "the operation log directory cannot be a symbolic link"
+install -d -o root -g root -m 0711 /var/log/home-pi-infra
+chmod 0711 /var/log/home-pi-infra
+[[ -d /var/log/home-pi-infra && "$(stat -c '%u' /var/log/home-pi-infra)" == 0 ]] \
+    || fail "the operation log directory must be a root-owned directory"
+log_directory_mode=$(stat -c '%a' /var/log/home-pi-infra)
+(( (8#$log_directory_mode & 0022) == 0 )) || fail "the operation log directory cannot be group/world writable"
+find /var/log/home-pi-infra -maxdepth 1 -type f -name '*.log' -mtime +30 -delete 2>/dev/null || true
+operation_log="/var/log/home-pi-infra/install-$(date -u +%Y%m%dT%H%M%SZ)-$$.log"
+install -o root -g root -m 0600 /dev/null "$operation_log"
+run_compact() {
+    local label=$1
+    local status=0
+    shift
+    current_stage=$label
+    if [[ "$progress_tty" == true ]]; then
+        draw_install_progress
+        if [[ "$verbose" == true ]]; then printf '\n'; fi
+    else
+        install_progress_counts
+        printf '  · %s running [%d/%d]\n' "$label" "$progress_done" "$progress_total"
+    fi
+    stage_output_directory=$(mktemp -d /tmp/home-pi-infra-stage.XXXXXX)
+    local stage_output_fifo="$stage_output_directory/output"
+    mkfifo -m 0600 "$stage_output_fifo"
+    if [[ "$verbose" == true ]]; then
+        tee -a "$operation_log" <"$stage_output_fifo" &
+    else
+        while IFS= read -r stage_output_line; do
+            printf '%s\n' "$stage_output_line" >>"$operation_log"
+            case "$stage_output_line" in
+                *WARNING*|*Warning*|*warning*|*'W: '*|*ERROR*|*Error*|*error*|*'E: '*|*FAILED*|*fatal:*)
+                    [[ "$progress_tty" != true ]] || printf '\r\033[K' >&2
+                    printf '%s\n' "$stage_output_line" >&2
+                    ;;
+            esac
+        done <"$stage_output_fifo" &
+    fi
+    active_reader_pid=$!
+    "$@" >"$stage_output_fifo" 2>&1 &
+    active_stage_pid=$!
+    if [[ "$verbose" != true && "$progress_tty" == true ]]; then
+        local frames=( '|' '/' '-' )
+        local frame=0
+        terminal_progress_active=true
+        while kill -0 "$active_stage_pid" 2>/dev/null; do
+            frame=$(((frame + 1) % ${#frames[@]}))
+            progress_frame=$frame
+            draw_install_progress >&2
+            sleep 0.12
+        done
+    fi
+    wait "$active_stage_pid" || status=$?
+    active_stage_pid=""
+    wait "$active_reader_pid" || true
+    active_reader_pid=""
+    rm -f -- "$stage_output_fifo"
+    rmdir -- "$stage_output_directory"
+    stage_output_directory=""
+    if [[ "$terminal_progress_active" == true ]]; then
+        printf '\r\033[K' >&2
+        terminal_progress_active=false
+    fi
+    if ((status == 0)); then
+        mark_stage_complete "$label"
+    else
+        current_stage=""
+        [[ "$progress_tty" != true ]] || { draw_install_progress >&2; printf '\n' >&2; }
+        printf '  ✗ %s failed (exit %d); details: %s\n' "$label" "$status" "$operation_log" >&2
+        return "$status"
+    fi
+}
+active_version=none
+if [[ -L "$CURRENT_LINK" ]]; then
+    active_path=$(readlink -f -- "$CURRENT_LINK" 2>/dev/null || true)
+    [[ -f "$active_path/VERSION" ]] && active_version=$(cat "$active_path/VERSION")
+fi
+case "$lifecycle_operation" in
+    install) operation_display=Install; printf 'Home Pi Infra · Installing v%s\n' "$version" ;;
+    update) operation_display=Update; printf 'Home Pi Infra · Updating v%s → v%s\n' "$active_version" "$version" ;;
+    rollback) operation_display=Rollback; printf 'Home Pi Infra · Rolling back v%s → v%s\n' "$active_version" "$version" ;;
+esac
+progress_frames=( '|' '/' '-' )
+progress_frame=0
+progress_tty=false
+if [[ -t 1 && -t 2 && -z "${CI:-}" && "${TERM:-dumb}" != dumb ]]; then progress_tty=true; fi
+initial_stage_rows=()
+for initial_stage in "${progress_plan[@]}"; do
+    initial_stage_rows+=("·$(stage_token "$initial_stage") pending")
+done
+printf '  Stages: %s\n' "${initial_stage_rows[*]}"
+
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 export DEBIAN_FRONTEND=noninteractive
-apt-get update
-apt-get install --yes --no-install-recommends ca-certificates curl python3 python3-venv util-linux
+run_compact "System requirements" apt-get update
+run_compact "Base tools" apt-get install --yes --no-install-recommends ca-certificates curl python3 python3-venv util-linux
 
-if ! command -v uv >/dev/null 2>&1 || [[ "$(uv --version | awk '{print $2}')" != "$UV_VERSION" ]]; then
-    curl --fail --silent --show-error --location "https://astral.sh/uv/${UV_VERSION}/install.sh" \
-        | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh
-fi
-if [[ ! -x /usr/local/bin/just ]] || [[ "$(/usr/local/bin/just --version | awk '{print $2}')" != "$JUST_VERSION" ]]; then
-    curl --fail --silent --show-error --location https://just.systems/install.sh \
-        | bash -s -- --tag "$JUST_VERSION" --to /usr/local/bin
-fi
-[[ "$(uv --version | awk '{print $2}')" == "$UV_VERSION" ]] || fail "could not install the required uv version"
-[[ "$(/usr/local/bin/just --version | awk '{print $2}')" == "$JUST_VERSION" ]] || fail "could not install the required Just version"
+prepare_toolchain() {
+    if ! command -v uv >/dev/null 2>&1 || [[ "$(uv --version | awk '{print $2}')" != "$UV_VERSION" ]]; then
+        curl --fail --silent --show-error --location "https://astral.sh/uv/${UV_VERSION}/install.sh" \
+            | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh
+    fi
+    if [[ ! -x /usr/local/bin/just ]] || [[ "$(/usr/local/bin/just --version | awk '{print $2}')" != "$JUST_VERSION" ]]; then
+        curl --fail --silent --show-error --location https://just.systems/install.sh \
+            | bash -s -- --tag "$JUST_VERSION" --to /usr/local/bin
+    fi
+    [[ "$(uv --version | awk '{print $2}')" == "$UV_VERSION" ]] || fail "could not install the required uv version"
+    [[ "$(/usr/local/bin/just --version | awk '{print $2}')" == "$JUST_VERSION" ]] || fail "could not install the required Just version"
+}
+run_compact "Toolchain" prepare_toolchain
 
 ensure_root_directory() {
     local directory=$1
@@ -192,6 +383,16 @@ ensure_root_directory() {
     else
         install -d -o root -g root -m 0755 -- "$directory"
     fi
+}
+
+prepare_release_dependencies() {
+    cd "$1"
+    just dependencies "$2"
+}
+
+activate_release() {
+    ln -s -- "$1" "$2"
+    mv -Tf -- "$2" "$3"
 }
 
 ensure_root_directory /opt
@@ -218,14 +419,23 @@ if [[ "$reuse_installed_release" == true ]]; then
         || fail "installed release version does not match $version"
     release_digest=$(cat "$release_directory/.release.sha256")
     [[ "$release_digest" =~ ^[0-9a-fA-F]{64}$ ]] || fail "installed release marker is invalid"
+    disabled_stages+=("Release download" "Release extraction")
+    completed_stages+=("Release integrity")
 else
 temporary_root=$(mktemp -d /tmp/home-pi-infra-install.XXXXXX)
 archive_name="home-pi-infra-${version}.tar.gz"
 release_url="https://github.com/${REPOSITORY}/releases/download/v${version}"
-curl --fail --silent --show-error --location --retry 3 \
-    "$release_url/$archive_name" --output "$temporary_root/$archive_name"
-curl --fail --silent --show-error --location --retry 3 \
-    "$release_url/SHA256SUMS" --output "$temporary_root/SHA256SUMS"
+download_release() {
+    curl --fail --silent --show-error --location --retry 3 \
+        "$release_url/$archive_name" --output "$temporary_root/$archive_name"
+    curl --fail --silent --show-error --location --retry 3 \
+        "$release_url/SHA256SUMS" --output "$temporary_root/SHA256SUMS"
+}
+run_compact "Release download" download_release
+
+verify_release_integrity() {
+    (cd "$temporary_root" && sha256sum --check --strict verified.SHA256SUMS)
+}
 
 [[ "$(awk 'END { print NR }' "$temporary_root/SHA256SUMS")" == 1 ]] \
     || fail "release checksum manifest must contain exactly one entry"
@@ -233,7 +443,7 @@ read -r archive_digest listed_archive extra_checksum_field < "$temporary_root/SH
 [[ "$archive_digest" =~ ^[0-9a-fA-F]{64}$ && "$listed_archive" == "$archive_name" && -z "${extra_checksum_field:-}" ]] \
     || fail "release checksum manifest does not match the requested archive"
 printf '%s  %s\n' "$archive_digest" "$archive_name" > "$temporary_root/verified.SHA256SUMS"
-(cd "$temporary_root" && sha256sum --check --strict verified.SHA256SUMS)
+run_compact "Release integrity" verify_release_integrity
 
 staging_directory=$(mktemp -d "$RELEASES_ROOT/.staging-${version}.XXXXXX")
 archive_prefix="home-pi-infra-${version}"
@@ -261,7 +471,11 @@ done < "$temporary_root/archive-details"
 LC_ALL=C awk '$1 ~ /^[-d]/ { total += $3 } END { exit total > 1073741824 }' \
     "$temporary_root/archive-details" \
     || fail "release archive expands beyond the 1 GiB safety limit"
-(umask 022; tar --no-same-owner --no-same-permissions --strip-components=1 -xzf "$temporary_root/$archive_name" -C "$staging_directory")
+extract_release_archive() {
+    (umask 022; tar --no-same-owner --no-same-permissions --strip-components=1 \
+        -xzf "$temporary_root/$archive_name" -C "$staging_directory")
+}
+run_compact "Release extraction" extract_release_archive
 chmod 0755 -- "$staging_directory"
 
 [[ -f "$staging_directory/VERSION" && "$(cat "$staging_directory/VERSION")" == "$version" ]] \
@@ -286,12 +500,14 @@ fi
 fi
 
 if [[ "$reuse_installed_release" == false ]]; then
-(
-        cd "$release_directory"
-        just dependencies
-    )
+    run_compact "Dependencies" prepare_release_dependencies "$release_directory" "$verbose"
+else
+    completed_stages+=("Dependencies")
 fi
 
+current_stage="Configuration"
+[[ "$progress_tty" != true ]] || draw_install_progress
+[[ "$progress_tty" != true || "$verbose" != true ]] || printf '\n'
 config_stage=$(mktemp "$CONFIG_ROOT/.config.yaml.XXXXXX")
 install -o root -g root -m 0600 -- "$config_source" "$config_stage"
 (
@@ -309,7 +525,6 @@ else
     mv -- "$config_stage" "$CONFIG_PATH"
     config_stage=""
 fi
-
 if [[ -n "$tailscale_key_source" ]]; then
     if [[ -L "$TAILSCALE_RUNTIME_ROOT" ]]; then
         fail "Tailscale runtime directory cannot be a symbolic link"
@@ -328,29 +543,32 @@ if [[ -n "$tailscale_key_source" ]]; then
     temporary_key_created=true
     install -o root -g root -m 0600 -- "$tailscale_key_source" "$TAILSCALE_KEY_PATH"
 fi
+mark_stage_complete "Configuration"
 
-provisioning_started=true
-(
-    cd "$release_directory/ansible"
-    ANSIBLE_COLLECTIONS_PATH="$release_directory/ansible/collections" \
-        uv run --project "$release_directory" --locked ansible-playbook playbooks/bootstrap.yaml
-)
-(
-    cd "$release_directory/ansible"
-    ANSIBLE_COLLECTIONS_PATH="$release_directory/ansible/collections" \
-        uv run --project "$release_directory" --locked ansible-playbook playbooks/deploy.yaml
-)
-
-cleanup_resources
 temporary_link="$INSTALL_ROOT/.current-${version}-$$"
-ln -s -- "$release_directory" "$temporary_link"
-mv -Tf -- "$temporary_link" "$CURRENT_LINK"
+provisioning_started=true
+disabled_components=$(uv run --project "$release_directory" --locked python \
+    "$release_directory/scripts/validate-config.py" --disabled-optional "$CONFIG_PATH")
+stage_plan=$(IFS=,; printf '%s' "${progress_plan[*]}")
+completed_stage_csv=$(IFS=,; printf '%s' "${completed_stages[*]}")
+disabled_stage_csv=$(IFS=,; printf '%s' "${disabled_stages[*]}")
+completed_stage_csv=${completed_stage_csv#,}
+disabled_stage_csv=${disabled_stage_csv#,}
+[[ -z "$disabled_components" ]] || disabled_stage_csv="${disabled_stage_csv:+$disabled_stage_csv,}$disabled_components"
+[[ -z "$disabled_components" ]] || stage_plan+=",$disabled_components"
+export ANSIBLE_COLLECTIONS_PATH="$release_directory/ansible/collections"
+"$release_directory/scripts/run-stage.sh" "$operation_display v$version" "$verbose" "$release_directory/ansible" \
+    --plan "$stage_plan" --completed "$completed_stage_csv" \
+    --disabled "$disabled_stage_csv" --log-file "$operation_log" --continuation \
+    --run Bootstrap -- uv run --project "$release_directory" --locked ansible-playbook playbooks/bootstrap.yaml \
+    --run Readiness -- uv run --project "$release_directory" --locked ansible-playbook playbooks/deploy.yaml \
+    --run Activation -- bash -c "ln -s -- \"\$1\" \"\$2\" && mv -Tf -- \"\$2\" \"\$3\"" _ \
+        "$release_directory" "$temporary_link" "$CURRENT_LINK" &
+active_stage_pid=$!
+stage_status=0
+wait "$active_stage_pid" || stage_status=$?
+active_stage_pid=""
+((stage_status == 0)) || exit "$stage_status"
 temporary_link=""
-
 cleanup_resources
 trap - EXIT HUP INT TERM
-case "$lifecycle_operation" in
-    install) printf 'Home Pi Infra %s installed and verified successfully.\n' "$version" ;;
-    update) printf 'Home Pi Infra updated to %s and verified successfully.\n' "$version" ;;
-    rollback) printf 'Home Pi Infra rolled back to %s and verified successfully.\n' "$version" ;;
-esac

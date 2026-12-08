@@ -162,10 +162,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--host-config", type=Path, help="validate the controller's host configuration and its path")
+    mode.add_argument("--disabled-optional", type=Path, help="print disabled optional services from a host configuration")
     mode.add_argument("--effective-types", action="store_true", help="validate Ansible type names from standard input")
     parser.add_argument("overrides", nargs="*", type=Path, help="validate additional configuration files")
     args = parser.parse_args()
-    static_check = args.host_config is None and not args.effective_types
+    static_check = args.host_config is None and args.disabled_optional is None and not args.effective_types
     if not static_check and args.overrides:
         parser.error("validation modes cannot be combined with positional configuration files")
 
@@ -180,6 +181,18 @@ def main() -> int:
                 if not isinstance(kinds, list) or not kinds or any(not isinstance(kind, str) for kind in kinds):
                     raise ValueError(f"Effective configuration: invalid type information for {key}")
             validate_types(types, defaults, "Effective configuration")
+            return 0
+
+        if args.disabled_optional is not None:
+            validate_overrides(args.disabled_optional, defaults)
+            effective = defaults | load_mapping(args.disabled_optional)
+            optional = {
+                "Tailscale": "tailscale_enabled",
+                "Samba": "samba_enabled",
+                "Cockpit": "cockpit_enabled",
+                "Restic": "backup_enabled",
+            }
+            print(",".join(label for label, key in optional.items() if not effective[key]))
             return 0
 
         if args.host_config is not None:

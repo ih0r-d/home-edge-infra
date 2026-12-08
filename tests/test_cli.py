@@ -1,0 +1,355 @@
+"""Isolated regression tests for the CLI presentation and Just launcher."""
+
+from __future__ import annotations
+
+import json
+import fcntl
+import os
+import pty
+import re
+import select
+import signal
+import subprocess
+import tempfile
+import time
+import unittest
+from unittest import mock
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+RUNNER = ROOT / "scripts" / "run-stage.sh"
+WRAPPER = ROOT / "scripts" / "just-wrapper.sh"
+
+
+class StageRunnerTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="hpi-cli-test-")
+        self.root = Path(self.temp.name)
+        self.logs = self.root / "logs"
+        self.logs.mkdir(mode=0o700)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def run_stage(self, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+        environment = os.environ.copy()
+        environment.update({"CI": "1", "NO_COLOR": "1"})
+        if env:
+            environment.update(env)
+        return subprocess.run(
+            [str(RUNNER), "test", "false", str(ROOT), "--plan", "System,Bootstrap,Readiness,Tailscale", "--disabled", "Tailscale", "--log-root", str(self.logs), *args],
+            text=True,
+            capture_output=True,
+            env=environment,
+            check=False,
+        )
+
+    def test_stage_progress_logging_and_exit_status(self) -> None:
+        result = self.run_stage(
+            "--completed", "System",
+            "--run", "Bootstrap", "--", "bash", "-c", "sleep .15; printf 'changed: [fixture]\\n'",
+            "--run", "Readiness", "--", "bash", "-c", "printf 'readiness passed\\n'",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("✓ System completed", result.stdout)
+        self.assertIn("Tailscale disabled", result.stdout)
+        self.assertIn("[3/3]", result.stdout)
+        self.assertIn("changed: [fixture]", result.stdout)
+        self.assertIn("Readiness completed", result.stdout)
+        self.assertNotIn("\x1b[", result.stdout + result.stderr)
+        log_path = Path(re.search(r"Log: (\S+)", result.stdout).group(1))  # type: ignore[union-attr]
+        self.assertEqual(log_path.stat().st_mode & 0o777, 0o600)
+        self.assertIn("readiness passed", log_path.read_text())
+
+    def test_failure_is_marked_and_exit_code_is_preserved(self) -> None:
+        result = self.run_stage("--run", "Bootstrap", "--", "bash", "-c", "printf 'safe failure\\n' >&2; exit 23")
+        self.assertEqual(result.returncode, 23)
+        self.assertIn("Bootstrap failed", result.stdout + result.stderr)
+        self.assertIn("exit 23", result.stderr)
+        self.assertIn("safe failure", next(self.logs.glob("*.log")).read_text())
+
+    def test_log_retention_removes_only_expired_log_files(self) -> None:
+        expired = self.logs / "expired.log"
+        retained = self.logs / "keep.txt"
+        expired.write_text("old")
+        retained.write_text("not an operation log")
+        old_time = time.time() - 40 * 86400
+        os.utime(expired, (old_time, old_time))
+        result = self.run_stage("--run", "Bootstrap", "--", "true")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(expired.exists())
+        self.assertTrue(retained.exists())
+
+    def test_non_root_ci_uses_private_temporary_logs_without_sudo(self) -> None:
+        result = subprocess.run(
+            [str(RUNNER), "dependencies", "false", str(ROOT), "--plan", "Python", "--run", "Python", "--", "true"],
+            text=True,
+            capture_output=True,
+            env={**os.environ, "CI": "1", "TMPDIR": str(self.root)},
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        log_path = Path(re.search(r"Log: (\S+)", result.stdout).group(1))  # type: ignore[union-attr]
+        self.assertEqual(log_path.parent.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(log_path.parent.stat().st_uid, os.getuid())
+
+    def test_failed_readiness_never_runs_release_activation_stage(self) -> None:
+        active_pointer = self.root / "current"
+        result = subprocess.run(
+            [str(RUNNER), "update", "false", str(ROOT), "--plan", "Bootstrap,Readiness,Activation",
+             "--log-root", str(self.logs), "--run", "Bootstrap", "--", "true",
+             "--run", "Readiness", "--", "bash", "-c", "exit 19",
+             "--run", "Activation", "--", "touch", str(active_pointer)],
+            text=True,
+            capture_output=True,
+            env={**os.environ, "CI": "1"},
+            check=False,
+        )
+        self.assertEqual(result.returncode, 19)
+        self.assertIn("Readiness failed", result.stdout + result.stderr)
+        self.assertFalse(active_pointer.exists())
+
+    def test_arguments_with_spaces_and_verbose_output(self) -> None:
+        result = subprocess.run(
+            [str(RUNNER), "test", "true", str(ROOT), "--plan", "Bootstrap", "--log-root", str(self.logs),
+             "--run", "Bootstrap", "--", "python3", "-c", "import sys; print(sys.argv[1])", "arg with spaces"],
+            text=True,
+            capture_output=True,
+            env={**os.environ, "CI": "1"},
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("arg with spaces", result.stdout)
+
+    def test_terminal_cursor_is_restored_after_interrupt(self) -> None:
+        master, slave = pty.openpty()
+        os.set_blocking(master, False)
+        flags = fcntl.fcntl(master, fcntl.F_GETFL)
+        fcntl.fcntl(master, fcntl.F_SETFL, flags | os.O_NONBLOCK)
+        proc = subprocess.Popen(
+            [str(RUNNER), "test", "false", str(ROOT), "--plan", "Bootstrap", "--log-root", str(self.logs),
+             "--run", "Bootstrap", "--", "bash", "-c", "trap 'exit 130' TERM; while :; do sleep .1; done"],
+            stdin=slave,
+            stdout=slave,
+            stderr=slave,
+            env={**os.environ, "TERM": "xterm", "CI": ""},
+            start_new_session=True,
+        )
+        os.close(slave)
+        output = b""
+        deadline = time.time() + 3
+        while b"Bootstrap running" not in output and time.time() < deadline:
+            ready, _, _ = select.select([master], [], [], 0.1)
+            if ready:
+                output += os.read(master, 4096)
+        proc.send_signal(signal.SIGTERM)
+        try:
+            proc.wait(timeout=4)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            self.fail("runner did not exit after interruption")
+        while select.select([master], [], [], 0)[0]:
+            try:
+                chunk = os.read(master, 4096)
+                if not chunk:
+                    break
+                output += chunk
+            except (BlockingIOError, OSError):
+                break
+        os.close(master)
+        self.assertEqual(proc.returncode, 130)
+        self.assertNotIn(b"\x1b[?25l", output)
+
+
+class GlobalJustLauncherTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="hpi-just-test-")
+        self.root = Path(self.temp.name)
+        self.native = self.root / "just-native"
+        self.global_file = self.root / "global.just"
+        self.capture = self.root / "args.json"
+        self.native.write_text(
+            "#!/usr/bin/env python3\n"
+            "import json, os, pathlib, re, sys\n"
+            "args=sys.argv[1:]\n"
+            "if '--summary' in args:\n"
+            " p=pathlib.Path(args[args.index('--justfile')+1])\n"
+            " print(' '.join(re.findall(r'^([A-Za-z0-9_-]+)(?: [^:]*)?:$', p.read_text(), re.M)))\n"
+            " raise SystemExit(0)\n"
+            "pathlib.Path(os.environ['CAPTURE']).write_text(json.dumps(args))\n"
+            "raise SystemExit(int(os.environ.get('NATIVE_EXIT','0')))\n"
+        )
+        self.native.chmod(0o755)
+        self.global_file.write_text("bootstrap:\n    @true\ndeploy:\n    @true\n")
+        wrapper_text = WRAPPER.read_text().replace(
+            'readonly NATIVE_JUST="/usr/local/libexec/home-pi-infra/just-native"',
+            f'readonly NATIVE_JUST="{self.native}"',
+        ).replace(
+            'readonly GLOBAL_JUSTFILE="/opt/home-pi-infra/current/justfile"',
+            f'readonly GLOBAL_JUSTFILE="{self.global_file}"',
+        )
+        self.wrapper = self.root / "just"
+        self.wrapper.write_text(wrapper_text)
+        self.wrapper.chmod(0o755)
+        self.env = {**os.environ, "CAPTURE": str(self.capture)}
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def invoke(self, cwd: Path, *args: str, exit_code: int = 0) -> list[str]:
+        result = subprocess.run([str(self.wrapper), *args], cwd=cwd, env={**self.env, "NATIVE_EXIT": str(exit_code)}, check=False)
+        self.assertEqual(result.returncode, exit_code)
+        return json.loads(self.capture.read_text())
+
+    def test_global_resolution_and_native_argument_exit_preservation(self) -> None:
+        other = self.root / "other"
+        other.mkdir()
+        args = self.invoke(other, "bootstrap", "verbose=true", exit_code=37)
+        self.assertEqual(args[:2], ["--justfile", str(self.global_file)])
+        self.assertEqual(args[-2:], ["bootstrap", "verbose=true"])
+
+    def test_local_priority_and_explicit_justfile(self) -> None:
+        project = self.root / "project"
+        project.mkdir()
+        (project / "justfile").write_text("bootstrap:\n    @true\n")
+        args = self.invoke(project, "bootstrap", "verbose=true")
+        self.assertEqual(args, ["bootstrap", "verbose=true"])
+        custom = self.root / "custom.just"
+        custom.write_text("custom:\n    @true\n")
+        args = self.invoke(project, "--justfile", str(custom), "custom")
+        self.assertEqual(args, ["--justfile", str(custom), "custom"])
+
+    def test_working_directory_option_selects_local_file(self) -> None:
+        project = self.root / "selected"
+        project.mkdir()
+        (project / "Justfile").write_text("deploy:\n    @true\n")
+        args = self.invoke(self.root, "--working-directory", str(project), "deploy")
+        self.assertEqual(args, ["--working-directory", str(project), "deploy"])
+
+    def test_global_recipes_are_declared_and_installer_orders_activation_last(self) -> None:
+        justfile = (ROOT / "just/infrastructure.just").read_text()
+        wrapper = WRAPPER.read_text()
+        installer = (ROOT / "install.sh").read_text()
+        updater = (ROOT / "scripts/update.sh").read_text()
+        for recipe in ("bootstrap", "deploy"):
+            self.assertRegex(justfile, rf"(?m)^{recipe} verbose=\"false\":")
+            self.assertIn(recipe, wrapper)
+        bootstrap = installer.index("--run Bootstrap")
+        readiness = installer.index("--run Readiness")
+        activation = installer.index("--run Activation")
+        self.assertLess(bootstrap, readiness)
+        self.assertLess(readiness, activation)
+        self.assertIn('installer_arguments+=(--reuse-installed-release)', updater)
+        self.assertIn('installer_arguments+=(--verbose)', updater)
+        self.assertIn('installer="$release_directory/install.sh"', updater)
+
+
+class AnsibleCallbackTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="hpi-ansible-test-")
+        self.root = Path(self.temp.name)
+        self.log = self.root / "ansible.log"
+        self.log.touch(mode=0o600)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def test_warning_no_log_failure_and_compact_summary_callbacks(self) -> None:
+        os.environ["ANSIBLE_LOCAL_TEMP"] = str(self.root)
+        os.environ["HOME_PI_INFRA_LOG_PATH"] = str(self.log)
+        os.environ["HOME_PI_INFRA_VERBOSE"] = "0"
+        os.environ["ANSIBLE_CALLBACK_PLUGINS"] = str(ROOT / "ansible/callback_plugins")
+        from ansible.plugins.loader import callback_loader
+
+        callback = callback_loader.get("home_pi_compact")
+        self.assertFalse(callback.get_option("display_ok_hosts"))
+        self.assertFalse(callback.get_option("display_skipped_hosts"))
+        callback._dump_results = lambda value: str(value)
+        displayed: list[str] = []
+        callback._display = mock.Mock()
+        callback._display.display.side_effect = lambda line, **kwargs: displayed.append(line)
+
+        class Task:
+            def __init__(self, no_log: bool = False) -> None:
+                self.no_log = no_log
+
+            @staticmethod
+            def get_name() -> str:
+                return "fixture unchanged task"
+
+        class Result:
+            task = Task()
+            task_name = "fixture unchanged task"
+            result = {"changed": False, "warnings": ["fixture warning"]}
+            warnings = ["fixture warning"]
+            deprecations: list[str] = []
+
+        handled: list[object] = []
+        callback._handle_warnings_and_exception = handled.append
+        callback.v2_runner_on_ok(Result())
+        self.assertEqual(len(handled), 1)
+        self.assertIsInstance(handled[0], Result)
+        self.assertEqual(callback.warning_count, 1)
+        self.assertIn("fixture unchanged task", self.log.read_text())
+
+        class Host:
+            @staticmethod
+            def get_name() -> str:
+                return "fixture-pi"
+
+        class ChangedResult(Result):
+            result = {"changed": True}
+            _host = Host()
+            task_name = "create fixture directory"
+
+        callback.v2_runner_on_ok(ChangedResult())
+        self.assertEqual(displayed, ["changed: [fixture-pi] create fixture directory"])
+        callback.v2_playbook_on_task_start(Task(), False)
+        self.assertEqual(displayed, ["changed: [fixture-pi] create fixture directory"])
+
+        class SecretResult(Result):
+            task = Task(no_log=True)
+            task_name = "secret task"
+            result = {"changed": False, "secret": "CALLBACK_PRIVATE_SECRET"}
+            warnings = []
+
+        callback.v2_runner_on_ok(SecretResult())
+        self.assertNotIn("CALLBACK_PRIVATE_SECRET", self.log.read_text())
+        self.assertNotIn("secret task", self.log.read_text())
+
+        class FailedResult(SecretResult):
+            task = Task()
+            task_name = "fixture failure task"
+            result = {"failed": True, "msg": "fixture failure diagnostics"}
+
+        with mock.patch.object(type(callback).__mro__[1], "v2_runner_on_failed", return_value=None) as parent:
+            callback.v2_runner_on_failed(FailedResult())
+        parent.assert_called_once()
+        self.assertIn("fixture failure diagnostics", self.log.read_text())
+
+        class SecretFailure(FailedResult):
+            task = Task(no_log=True)
+            task_name = "redacted failure task"
+            result = {"failed": True, "msg": "CALLBACK_PRIVATE_SECRET"}
+
+        with mock.patch.object(type(callback).__mro__[1], "v2_runner_on_failed", return_value=None):
+            callback.v2_runner_on_failed(SecretFailure())
+        self.assertNotIn("CALLBACK_PRIVATE_SECRET", self.log.read_text())
+
+        output: list[str] = []
+        callback._display.display.side_effect = lambda line, **kwargs: output.append(line)
+
+        class Stats:
+            processed = {"localhost": None}
+
+            @staticmethod
+            def summarize(host: str) -> dict[str, int]:
+                return {"changed": 2, "failures": 0, "unreachable": 0}
+
+        callback.v2_playbook_on_stats(Stats())
+        self.assertIn("Changed: 2  Warnings: 2  Failed: 0", output)
+
+
+if __name__ == "__main__":
+    unittest.main()

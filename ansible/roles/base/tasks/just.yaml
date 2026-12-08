@@ -76,6 +76,27 @@
       - base_native_just_format.stdout.split() | join(' ') == '7f 45 4c 46'
     fail_msg: The native Just executable must be an ELF binary, not a launcher script.
 
+- name: Inspect the installed global Just launcher
+  ansible.builtin.stat:
+    path: /usr/local/bin/just
+    follow: false
+  register: base_global_just_launcher
+
+- name: Check whether the installed launcher routes bootstrap and deploy
+  ansible.builtin.command:
+    argv:
+      - grep
+      - -Fq
+      - bootstrap|deploy
+      - /usr/local/bin/just
+  register: base_global_just_routes
+  changed_when: false
+  failed_when: base_global_just_routes.rc not in [0, 1]
+  when:
+    - base_global_just_launcher.stat.exists
+    - base_global_just_launcher.stat.isreg
+    - not base_global_just_launcher.stat.islnk
+
 - name: Install global Home Pi Infra Just launcher
   ansible.builtin.copy:
     src: "{{ playbook_dir }}/../../scripts/just-wrapper.sh"
@@ -83,3 +104,4 @@
     owner: root
     group: root
     mode: "0755"
+  when: (base_global_just_routes.rc | default(1)) != 0

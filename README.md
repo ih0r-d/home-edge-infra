@@ -4,10 +4,9 @@
 
 [![Release](https://img.shields.io/github/v/release/ih0r-d/home-pi-infra?display_name=tag)](https://github.com/ih0r-d/home-pi-infra/releases)
 [![CI](https://github.com/ih0r-d/home-pi-infra/actions/workflows/validate.yaml/badge.svg)](https://github.com/ih0r-d/home-pi-infra/actions/workflows/validate.yaml)
-[![License](https://img.shields.io/github/license/ih0r-d/home-pi-infra)](https://github.com/ih0r-d/home-pi-infra)
 [![Platform](https://img.shields.io/badge/platform-Ubuntu%20Server%2024.04%20%7C%20ARM64-blue)](docs/installation.md)
 
-Installation and platform readiness checks completed successfully on physical Raspberry Pi 5 hardware with **v0.1.3**. This confirms that tested path only; optional services and other workload scenarios have not all been hardware-verified.
+Physical Raspberry Pi 5 verification: v0.1.3 installation and v0.1.3→v0.1.4 update succeeded; global Just commands from the home directory and doctor checks passed. mDNS warning was resolved and Docker/containerd SSD storage was checked. Docker non-root access, rollback, reboot acceptance and v0.1.5 are not hardware-verified.
 
 ## Key features
 
@@ -46,21 +45,33 @@ microSD stores Ubuntu, infrastructure tooling and system configuration. The SSD 
 - An existing, formatted ext4 SSD with its filesystem UUID available; installation does not partition or format disks.
 - SSH access and a validated host configuration based on [`config/config.example.yaml`](config/config.example.yaml).
 
+Prepare the configuration with the UUID of the existing SSD and choose a fictional or real administrator account as appropriate:
+
+```yaml
+system_hostname: edge-pi
+storage_device_uuid: "12345678-1234-4234-8234-123456789abc" # replace with the SSD UUID
+docker_authorized_users:
+  - operator
+samba_enabled: false
+cockpit_enabled: false
+backup_enabled: false
+```
+
 ## Quick Start
 
 Prepare a private `config.yaml`, set `storage_device_uuid` to the existing SSD UUID, and keep the file outside Git. Copy it to the Pi, open an SSH session, and run the installer on the Raspberry Pi itself:
 
 ```bash
-# From your workstation:
-scp "$HOME/config.yaml" USER@PI_ADDRESS:~/config.yaml
-ssh USER@PI_ADDRESS
+# From your workstation (replace with the Pi's reserved LAN address):
+scp "$HOME/config.yaml" operator@192.0.2.10:~/config.yaml
+ssh operator@192.0.2.10
 ```
 
 Run this command in the SSH session on the Raspberry Pi:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-pi-infra/v0.1.4/install.sh \
-  | sudo bash -s -- --version 0.1.4 --config "$HOME/config.yaml"
+curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-pi-infra/v0.1.5/install.sh \
+  | sudo bash -s -- --version 0.1.5 --config "$HOME/config.yaml"
 ```
 
 The installer checks Ubuntu and ARM64, verifies the release archive, validates configuration and runs the existing Ansible bootstrap and readiness checks. It activates the release only after those checks pass. See [installation](docs/installation.md) for optional Tailscale key delivery and details.
@@ -72,12 +83,27 @@ After provisioning, the Just launcher makes Home Pi Infra recipes available glob
 ```bash
 sudo just version
 sudo just doctor
-sudo just update 0.1.4
+sudo just bootstrap
+sudo just deploy
+sudo just update 0.1.5
 sudo just rollback 0.1.3
 sudo just tailscale-login
 ```
 
-`doctor` is read-only. Updates and rollback reuse the existing configuration and provision the selected infrastructure release before changing the active pointer. Rollback switches infrastructure code only: it does not reverse system package changes or restore application data. See [updates and recovery](docs/recovery.md).
+`doctor` is read-only. Updates and rollback reuse the existing configuration and provision the selected infrastructure release before changing the active pointer. When migrating from v0.1.4, the prior installer performs the initial download and dependency setup, so those early lines retain its presentation; the target v0.1.5 callback compacts provisioning output. Later lifecycle operations use the full stage runner. Rollback switches infrastructure code only: it does not reverse system package changes or restore application data. See [updates and recovery](docs/recovery.md).
+
+Bootstrap, deploy, update, rollback, dependencies and doctor accept `verbose=true`; the installer accepts `--verbose`. Default output displays completed, running, pending, failed and disabled stages with the actual completed count. Native Ansible details are available in protected logs under `/var/log/home-pi-infra/` (30-day retention). CI and redirected output use sequential lines.
+
+```text
+Home Pi Infra · Bootstrap
+  Stages: · Bootstrap pending
+  · Bootstrap running [0/1]
+changed: [fixture-pi]
+Changed: 1  Warnings: 0  Failed: 0
+✓ Bootstrap completed [1/1]. Log: /var/log/home-pi-infra/Bootstrap-<timestamp>.log
+```
+
+The example was captured from an isolated stage-runner fixture; it does not claim a v0.1.5 hardware run. Ansible emits changed task names, warnings and its changed/warning/failure summary between these status updates.
 
 ## Optional components
 

@@ -1,31 +1,25 @@
 
 # Provision the host
 [group('infrastructure')]
-bootstrap:
-    test "$(uname -s)" = "Linux" || { printf '{{ red }}Bootstrap requires Linux{{ reset }}\n' >&2; exit 1; }
-    printf '\n{{ cyan }}HOME PI INFRA · BOOTSTRAP{{ reset }}\n'
-    printf '%s\n' '{{ separator }}'
-    cd "{{ ansible_dir }}" && uv run --locked ansible-playbook playbooks/bootstrap.yaml --ask-become-pass
-    printf '{{ green }}✓ Bootstrap completed{{ reset }}\n\n'
+bootstrap verbose="false":
+    become_prompt=(); [[ "$(id -u)" == 0 ]] || become_prompt=(--ask-become-pass); \
+    "{{ runner }}" bootstrap "{{ verbose }}" "{{ ansible_dir }}" --plan Bootstrap --run Bootstrap -- uv run --locked ansible-playbook playbooks/bootstrap.yaml "${become_prompt[@]}"
 
 # Verify platform readiness after bootstrap
 [group('infrastructure')]
-deploy:
-    test "$(uname -s)" = "Linux" || { printf '{{ red }}Platform readiness checks require Linux{{ reset }}\n' >&2; exit 1; }
-    printf '\n{{ cyan }}HOME PI INFRA · PLATFORM READINESS{{ reset }}\n'
-    printf '%s\n' '{{ separator }}'
-    cd "{{ ansible_dir }}" && uv run --locked ansible-playbook playbooks/deploy.yaml --ask-become-pass
-    printf '{{ green }}✓ Platform readiness checks passed{{ reset }}\n\n'
+deploy verbose="false":
+    become_prompt=(); [[ "$(id -u)" == 0 ]] || become_prompt=(--ask-become-pass); \
+    "{{ runner }}" deploy "{{ verbose }}" "{{ ansible_dir }}" --plan Readiness --run Readiness -- uv run --locked ansible-playbook playbooks/deploy.yaml "${become_prompt[@]}"
 
 # Install and provision a specific infrastructure release
 [group('infrastructure')]
-update version:
-    sudo bash "{{ justfile_directory() }}/scripts/update.sh" update {{ quote(version) }}
+update version verbose="false":
+    sudo bash "{{ justfile_directory() }}/scripts/update.sh" update {{ quote(version) }} {{ quote(verbose) }}
 
 # Reuse and provision a previously installed infrastructure release
 [group('infrastructure')]
-rollback version:
-    sudo bash "{{ justfile_directory() }}/scripts/update.sh" rollback {{ quote(version) }}
+rollback version verbose="false":
+    sudo bash "{{ justfile_directory() }}/scripts/update.sh" rollback {{ quote(version) }} {{ quote(verbose) }}
 
 # Display source and active installed versions
 [group('infrastructure')]
@@ -50,5 +44,5 @@ version:
 
 # Run read-only infrastructure diagnostics
 [group('infrastructure')]
-doctor:
-    sudo bash "{{ justfile_directory() }}/scripts/doctor.sh" "{{ justfile_directory() }}"
+doctor verbose="false":
+    sudo bash "{{ justfile_directory() }}/scripts/doctor.sh" "{{ justfile_directory() }}" "{{ verbose }}"

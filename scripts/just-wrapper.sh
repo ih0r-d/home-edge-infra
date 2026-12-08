@@ -70,7 +70,7 @@ while ((position < argument_count)); do
 done
 
 case "$recipe" in
-    version|doctor|update|rollback|tailscale-login) ;;
+    version|doctor|update|rollback|bootstrap|deploy|tailscale-login) ;;
     *) exec "$NATIVE_JUST" "$@" ;;
 esac
 

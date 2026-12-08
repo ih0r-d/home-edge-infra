@@ -22,6 +22,7 @@ red := '\033[31m'
 reset := '\033[0m'
 
 separator := "────────────────────────────────────────"
+runner := justfile_directory() / "scripts" / "run-stage.sh"
 
 default:
     just --list

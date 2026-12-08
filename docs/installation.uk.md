@@ -10,11 +10,11 @@ Home Pi Infra потребує вже відформатований SSD ext4, �
 
 ## Встановлення релізу
 
-Запустіть інсталятор на Pi, замінивши `0.1.4` на опубліковану версію:
+Запустіть інсталятор на Pi, замінивши `0.1.5` на опубліковану версію:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-pi-infra/v0.1.4/install.sh \
-  | sudo bash -s -- --version 0.1.4 --config "$HOME/config.yaml"
+curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-pi-infra/v0.1.5/install.sh \
+  | sudo bash -s -- --version 0.1.5 --config "$HOME/config.yaml"
 ```
 
 Інсталятор перевіряє Ubuntu 24.04 ARM64, звіряє архів релізу з `SHA256SUMS`, готує залежності та запускає наявні playbook-и Ansible для bootstrap і перевірки готовності. Повідомлення про успіх з’являється лише після успішної перевірки й перемикання `/opt/home-pi-infra/current` на встановлений реліз.
@@ -23,11 +23,13 @@ curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-pi-infra/v0.1.4/install
 
 ```bash
 chmod 600 "$HOME/tailscale.auth-key"
-curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-pi-infra/v0.1.4/install.sh \
-  | sudo bash -s -- --version 0.1.4 --config "$HOME/config.yaml" \
+curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-pi-infra/v0.1.5/install.sh \
+  | sudo bash -s -- --version 0.1.5 --config "$HOME/config.yaml" \
       --tailscale-auth-key-file "$HOME/tailscale.auth-key"
 ```
 
 Ключ не зберігається в Git і не виводиться інсталятором. Його тимчасово розміщено в `/run` і видалено під час завершення інсталятора. Без цього файла зареєструйте Tailscale пізніше командою `just tailscale-login`.
 
-Після встановлення `sudo just version` окремо покаже версію checkout і активного релізу, а `sudo just doctor` запустить діагностику лише для читання. Команди Home Pi Infra доступні з будь-якого каталогу; локальні рецепти проєкту мають пріоритет. Рекомендації щодо безпеки, сховища й незалежного розгортання застосунків наведені в [архітектурі](architecture.uk.md). Оновлення та обмеження rollback описані в [розділі відновлення](recovery.uk.md).
+Після встановлення `sudo just version` окремо покаже версію checkout і активного релізу, а `sudo just doctor` запустить діагностику лише для читання. Bootstrap і deploy показують компактний поступ за етапами; для штатного виводу Ansible використовуйте `sudo just bootstrap verbose=true` або `sudo just deploy verbose=true`. Журнали операцій зберігаються в `/var/log/home-pi-infra/` протягом 30 днів. `NO_COLOR` вимикає стилізацію; у CI та перенаправленому виводі використовуються послідовні рядки. Команди доступні з будь-якого каталогу, локальні рецепти мають пріоритет. Див. [архітектуру](architecture.uk.md) та [відновлення](recovery.uk.md).
+
+Докладний вивід також можна ввімкнути командами `sudo just dependencies verbose=true`, `sudo just doctor verbose=true`, `sudo just update VERSION verbose=true` і `sudo just rollback VERSION verbose=true`. Для початкового встановлення додайте `--verbose` до команди curl. Ansible `no_log` залишається чинним; ключі автентифікації не передаються в аргументах команд і не записуються в журнали.

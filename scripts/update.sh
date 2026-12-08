@@ -9,10 +9,14 @@ fail() {
 }
 
 [[ "$EUID" -eq 0 ]] || fail "run through the Just recipe with sudo"
-[[ $# -eq 2 ]] || fail "usage: update.sh update|rollback VERSION"
+[[ $# -ge 2 && $# -le 3 ]] || fail "usage: update.sh update|rollback VERSION [true|false]"
 
 operation=$1
 version=$2
+verbose=${3:-false}
+[[ "$verbose" == verbose=true ]] && verbose=true
+[[ "$verbose" == verbose=false ]] && verbose=false
+[[ "$verbose" == true || "$verbose" == false ]] || fail "verbose must be true or false"
 case "$operation" in
     update|rollback) ;;
     *) fail "operation must be update or rollback" ;;
@@ -24,6 +28,7 @@ installer="$release_directory/install.sh"
 [[ -f "$installer" && ! -L "$installer" ]] || fail "the active release installer is unavailable"
 
 installer_arguments=(--version "$version" --config /etc/home-pi-infra/config.yaml --lifecycle-operation "$operation")
+[[ "$verbose" != true ]] || installer_arguments+=(--verbose)
 if [[ "$operation" == rollback ]]; then
     installer_arguments+=(--reuse-installed-release)
 fi

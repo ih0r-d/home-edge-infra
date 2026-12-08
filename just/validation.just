@@ -56,7 +56,13 @@ config-check:
 
 # Run all infrastructure validations
 [group('validation')]
+test:
+    uv run --locked python -m unittest discover -s tests -v
+
+# Run all infrastructure validations and isolated CLI regressions
+[group('validation')]
 validate:
+    just test
     just check
     just lint-yaml
     just lint-ansible
