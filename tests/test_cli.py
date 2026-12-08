@@ -124,26 +124,30 @@ class StageRunnerTests(unittest.TestCase):
 
     def test_terminal_cursor_is_restored_after_interrupt(self) -> None:
         master, slave = pty.openpty()
+        child_terminated = self.root / "child-terminated"
         os.set_blocking(master, False)
         flags = fcntl.fcntl(master, fcntl.F_GETFL)
         fcntl.fcntl(master, fcntl.F_SETFL, flags | os.O_NONBLOCK)
         proc = subprocess.Popen(
             [str(RUNNER), "test", "false", str(ROOT), "--plan", "Bootstrap", "--log-root", str(self.logs),
-             "--run", "Bootstrap", "--", "bash", "-c", "trap 'exit 130' TERM; while :; do sleep .1; done"],
+             "--run", "Bootstrap", "--", "bash", "-c",
+             'trap \'printf terminated > "$1"; exit 130\' TERM; printf "child-ready\\n"; while :; do sleep .1; done',
+             "child", str(child_terminated)],
             stdin=slave,
             stdout=slave,
             stderr=slave,
-            env={**os.environ, "TERM": "xterm", "CI": ""},
+            env={**os.environ, "TERM": "xterm", "CI": "", "TMPDIR": str(self.root)},
             start_new_session=True,
         )
         os.close(slave)
         output = b""
         deadline = time.time() + 3
-        while b"Bootstrap running" not in output and time.time() < deadline:
+        while b"child-ready" not in output and time.time() < deadline:
             ready, _, _ = select.select([master], [], [], 0.1)
             if ready:
                 output += os.read(master, 4096)
-        proc.send_signal(signal.SIGTERM)
+        self.assertIn(b"child-ready", output)
+        proc.send_signal(signal.SIGINT)
         try:
             proc.wait(timeout=4)
         except subprocess.TimeoutExpired:
@@ -160,6 +164,9 @@ class StageRunnerTests(unittest.TestCase):
         os.close(master)
         self.assertEqual(proc.returncode, 130)
         self.assertNotIn(b"\x1b[?25l", output)
+        self.assertIn(b"\r\x1b[K", output)
+        self.assertEqual(child_terminated.read_text(), "terminated")
+        self.assertEqual(list(self.root.glob("hpi-stage.*")), [])
 
 
 class GlobalJustLauncherTests(unittest.TestCase):

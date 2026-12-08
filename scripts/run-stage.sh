@@ -199,6 +199,13 @@ secure_log() {
 }
 on_exit() { restore_terminal; secure_log; }
 on_signal() {
+    local received_signal=$1
+    local exit_status=130
+    case "$received_signal" in
+        INT) exit_status=130 ;;
+        TERM) exit_status=143 ;;
+        HUP) exit_status=129 ;;
+    esac
     if [[ "$tty_progress" == true ]]; then printf '\r\033[K' >&2; fi
     if [[ -n "$child_pid" ]]; then
         if [[ "${child_is_group:-false}" == true ]]; then kill -TERM -- "-$child_pid" 2>/dev/null || true
@@ -208,10 +215,12 @@ on_signal() {
     [[ -z "$child_pid" ]] || wait "$child_pid" 2>/dev/null || true
     [[ -z "${reader_pid:-}" ]] || wait "$reader_pid" 2>/dev/null || true
     [[ -z "${fifo_directory:-}" ]] || rm -rf -- "$fifo_directory"
-    exit 130
+    exit "$exit_status"
 }
 trap on_exit EXIT
-trap on_signal INT TERM HUP
+trap 'on_signal INT' INT
+trap 'on_signal TERM' TERM
+trap 'on_signal HUP' HUP
 child_pid=""
 child_is_group=false
 reader_pid=""
