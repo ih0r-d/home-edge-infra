@@ -4,39 +4,71 @@ release-check tag:
     @test "$(git rev-parse --verify {{ quote(tag) }}^{commit})" = "$(git rev-parse HEAD)"
     uv run --locked python scripts/release.py --tag {{ quote(tag) }}
 
-# Build a source archive and checksum manifest without replacing existing assets
+# Build source archives and checksum manifests without replacing existing assets
 [group('release')]
 release-build tag:
-    just release-check {{ quote(tag) }}
-    @bash -eu -o pipefail -c ' \
-      tag=$1; \
-      version=$(cat VERSION); \
-      archive_name="home-pi-infra-${version}.tar.gz"; \
-      archive_path="dist/${archive_name}"; \
-      checksum_path="dist/SHA256SUMS"; \
-      mkdir -p dist; \
-      test ! -e "$archive_path" && test ! -e "$checksum_path" || { printf "Release artifacts already exist; refusing to overwrite them.\\n" >&2; exit 1; }; \
-      temporary_directory=$(mktemp -d dist/.release-build.XXXXXX); \
-      archive_created=0; checksum_created=0; \
-      cleanup() { status=$?; rm -rf -- "$temporary_directory" || status=1; if (( status != 0 )); then if (( archive_created )); then rm -f -- "$archive_path" || status=1; fi; if (( checksum_created )); then rm -f -- "$checksum_path" || status=1; fi; fi; return "$status"; }; \
-      trap cleanup EXIT; \
-      git archive --format=tar --prefix="home-pi-infra-${version}/" "$tag" | gzip --no-name > "$temporary_directory/$archive_name"; \
-      sha256sum "$temporary_directory/$archive_name" | sed "s|  .*|  $archive_name|" > "$temporary_directory/SHA256SUMS"; \
-      ln -- "$temporary_directory/$archive_name" "$archive_path"; archive_created=1; \
-      ln -- "$temporary_directory/SHA256SUMS" "$checksum_path"; checksum_created=1; \
-      rm -rf -- "$temporary_directory"; trap - EXIT; \
-      printf "%s\\n%s\\n" "$archive_path" "$checksum_path" \
-    ' -- {{ quote(tag) }}
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tag={{ quote(tag) }}
+    just release-check "$tag"
+    source scripts/project.sh
+    version=$(cat VERSION)
+    archive="$PROJECT_SLUG-$version.tar.gz"
+    prefix="$PROJECT_SLUG-$version"
+    manifest=SHA256SUMS
+    assets=("$archive" "$manifest")
+    if [[ "$version" == 0.1.6 ]]; then
+        # The legacy installer requires both its original archive root and a
+        # one-entry SHA256SUMS naming the legacy asset. Both archives use identical bytes.
+        prefix="home-pi-infra-$version"
+        legacy_archive="$prefix.tar.gz"
+        manifest=SHA256SUMS.edge
+        assets+=("$legacy_archive" "$manifest")
+    fi
+    mkdir -p dist
+    for asset in "${assets[@]}"; do
+        [[ ! -e "dist/$asset" && ! -L "dist/$asset" ]] || {
+            printf 'Release asset already exists: dist/%s\n' "$asset" >&2
+            exit 1
+        }
+    done
+    temporary_directory=$(mktemp -d dist/.release-build.XXXXXX)
+    created=()
+    cleanup() {
+        status=$?
+        if (( status )); then
+            for asset in "${created[@]}"; do rm -f -- "dist/$asset"; done
+        fi
+        rm -rf -- "$temporary_directory"
+    }
+    trap cleanup EXIT
+    git archive --format=tar --prefix="$prefix/" "$tag" | gzip --no-name > "$temporary_directory/$archive"
+    (cd "$temporary_directory" && sha256sum "$archive" > "$manifest")
+    if [[ "$version" == 0.1.6 ]]; then
+        ln -- "$temporary_directory/$archive" "$temporary_directory/$legacy_archive"
+        (cd "$temporary_directory" && sha256sum "$legacy_archive" > SHA256SUMS)
+    fi
+    for asset in "${assets[@]}"; do
+        ln -- "$temporary_directory/$asset" "dist/$asset"
+        created+=("$asset")
+        printf 'dist/%s\n' "$asset"
+    done
 
-# Publish the existing artifacts as a new, never-clobbered GitHub release
+# Publish a new GitHub release with the verified, immutable assets
 [group('release')]
 release-publish tag:
-    just release-check {{ quote(tag) }}
-    @bash -eu -o pipefail -c ' \
-      tag=$1; \
-      version=$(cat VERSION); \
-      archive_name="home-pi-infra-${version}.tar.gz"; \
-      test -f "dist/$archive_name" && test -f dist/SHA256SUMS; \
-      (cd dist && sha256sum --check --strict SHA256SUMS); \
-      gh release create "$tag" "dist/$archive_name" dist/SHA256SUMS --verify-tag --generate-notes \
-    ' -- {{ quote(tag) }}
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tag={{ quote(tag) }}
+    just release-check "$tag"
+    source scripts/project.sh
+    version=$(cat VERSION)
+    archive="$PROJECT_SLUG-$version.tar.gz"
+    assets=("dist/$archive" dist/SHA256SUMS)
+    if [[ "$version" == 0.1.6 ]]; then
+        legacy_archive="home-pi-infra-$version.tar.gz"
+        (cd dist && sha256sum --check --strict SHA256SUMS.edge && cmp -- "$archive" "$legacy_archive")
+        assets+=("dist/$legacy_archive" dist/SHA256SUMS.edge)
+    fi
+    (cd dist && sha256sum --check --strict SHA256SUMS)
+    gh release create "$tag" "${assets[@]}" --verify-tag --generate-notes

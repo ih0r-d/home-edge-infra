@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Managed by Home Pi Infra
+# Managed by {{ infra_managed_product_name }}
 
 set -euo pipefail
 
@@ -29,7 +29,7 @@ case "${1:-backup}" in
     backup)
         exec "$RESTIC_BIN" backup \
             --compression {{ backup_compression | quote }} \
-            --tag home-pi-infra \
+            --tag {{ 'home-pi-infra' if infra_legacy_layout else 'home-edge-infra' }} \
             "${EXCLUDES[@]}" \
             "${SOURCES[@]}"
         ;;
@@ -47,7 +47,7 @@ case "${1:-backup}" in
             --keep-daily {{ backup_retention_daily }} \
             --keep-weekly {{ backup_retention_weekly }} \
             --keep-monthly {{ backup_retention_monthly }} \
-            --tag home-pi-infra \
+            --tag {{ 'home-pi-infra' if infra_legacy_layout else 'home-edge-infra' }} \
             --dry-run
         ;;
 

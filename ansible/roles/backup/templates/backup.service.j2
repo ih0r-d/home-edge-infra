@@ -1,7 +1,7 @@
-# Managed by Home Pi Infra
+# Managed by {{ infra_managed_product_name }}
 
 [Unit]
-Description=Home Pi Infra Backup
+Description={{ infra_managed_product_name }} Backup
 Wants=network-online.target
 After=network-online.target
 RequiresMountsFor={{ storage_mount_point }}

@@ -1,4 +1,4 @@
 ---
-infra_name: home-pi-infra
-infra_install_dir: /opt/home-pi-infra
-infra_config_dir: /etc/home-pi-infra
+infra_name: home-edge-infra
+infra_install_dir: /opt/home-edge-infra
+infra_config_dir: "{{ '/etc/home-pi-infra' if infra_legacy_layout | default(false) else '/etc/home-edge-infra' }}"

@@ -1,6 +1,6 @@
 ---
-- name: Verify Home Pi platform readiness
-  hosts: home_pi
+- name: Verify Home Edge platform readiness
+  hosts: home_edge_infra
   become: true
   gather_facts: false
 

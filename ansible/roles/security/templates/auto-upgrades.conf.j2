@@ -1,4 +1,4 @@
-// Managed by Home Pi Infra
+// Managed by {{ infra_managed_product_name }}
 
 APT::Periodic::Update-Package-Lists "{{ '1' if security_automatic_updates_enabled else '0' }}";
 APT::Periodic::Unattended-Upgrade "{{ '1' if security_automatic_updates_enabled else '0' }}";

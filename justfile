@@ -14,6 +14,9 @@ import 'just/release.just'
 
 ansible_dir := justfile_directory() / "ansible"
 
+project_name := shell("source \"$1/scripts/project.sh\"; printf '%s' \"$PROJECT_NAME\"", justfile_directory())
+project_banner := uppercase(project_name)
+
 # Terminal colors
 cyan := '\033[1;36m'
 blue := '\033[1;34m'

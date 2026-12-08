@@ -1,4 +1,4 @@
-# Managed by Home Pi Infra
+# Managed by {{ infra_managed_product_name }}
 
 [global]
     workgroup = {{ samba_workgroup }}
@@ -25,7 +25,7 @@
     wide links = no
 
 [{{ samba_share_name }}]
-    comment = Home Pi Infra Storage
+    comment = {{ infra_managed_product_name }} Storage
     path = {{ samba_share_path }}
 
     browseable = yes

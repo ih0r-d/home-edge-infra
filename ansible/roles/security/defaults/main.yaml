@@ -17,7 +17,8 @@ security_ssh_client_alive_interval: 300
 security_ssh_client_alive_count_max: 2
 
 security_ssh_config_directory: /etc/ssh/sshd_config.d
-security_ssh_config_path: "{{ security_ssh_config_directory }}/00-home-pi-infra.conf"
+security_ssh_config_path: >-
+  {{ security_ssh_config_directory }}/00-{{ 'home-pi-infra' if infra_legacy_layout else 'home-edge-infra' }}.conf
 
 security_firewall_default_incoming: deny
 security_firewall_default_outgoing: allow

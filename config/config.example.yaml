@@ -1,5 +1,5 @@
 ---
-system_hostname: home-pi
+system_hostname: home-edge
 system_timezone: Europe/Kyiv
 
 # Set the UUID of the already formatted ext4 SSD before bootstrap.

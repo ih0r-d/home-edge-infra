@@ -3,8 +3,11 @@
 set -Eeuo pipefail
 umask 077
 
+# shellcheck source=scripts/project.sh
+source "${BASH_SOURCE[0]%/*}/project.sh"
+
 fail() {
-    printf 'Home Pi Infra lifecycle operation failed: %s\n' "$1" >&2
+    printf '%s lifecycle operation failed: %s\n' "$PROJECT_NAME" "$1" >&2
     exit 1
 }
 
@@ -27,7 +30,7 @@ release_directory=$(cd -- "$script_directory/.." && pwd -P)
 installer="$release_directory/install.sh"
 [[ -f "$installer" && ! -L "$installer" ]] || fail "the active release installer is unavailable"
 
-installer_arguments=(--version "$version" --config /etc/home-pi-infra/config.yaml --lifecycle-operation "$operation")
+installer_arguments=(--version "$version" --config "$PROJECT_CONFIG_PATH" --lifecycle-operation "$operation")
 [[ "$verbose" != true ]] || installer_arguments+=(--verbose)
 if [[ "$operation" == rollback ]]; then
     installer_arguments+=(--reuse-installed-release)

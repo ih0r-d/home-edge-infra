@@ -1,4 +1,6 @@
-# Home Pi Infra — Roadmap
+# Home Edge Infra — Roadmap
+
+[Українська](ROADMAP.uk.md)
 
 ## Execution Rules
 
@@ -92,13 +94,22 @@
 - Verify backup and recovery.
 - Resolve confirmed runtime defects.
 
-## Current Status
+## Product releases
 
-The actual completion status must be reconciled with Git history and the working tree.
+| Version | Scope |
+| --- | --- |
+| 0.1.5 | Developer Experience |
+| 0.1.6 | Rebranding, Migration, HEI CLI and Reliability |
+| 0.2.0 | Multi-OS and Multi-platform Support |
+| 0.3.0 | Observability and Operations |
+| 0.4.0 | Networking and Connectivity |
+| 0.5.0 | Backup and Disaster Recovery |
+| 0.6.0 | Workload Experience |
+| 0.7.0 | Security and Reliability |
+| 0.8.0 | Integrations and Notifications |
+| 0.9.0 | Stabilization |
+| 1.0.0 | Stable Release |
 
-Do not infer completion from previous reports alone.
+v0.2.0 targets Ubuntu Server, Debian and Raspberry Pi OS Lite 64-bit on ARM64 and AMD64. It will need automatic platform detection and hardware-independent infrastructure. Exact supported distribution releases are a v0.2.0 planning decision.
 
-## Completion Criteria
-
-The project is complete when the documented installation workflow provisions a usable Raspberry Pi server and the
-required behavior is verified on actual hardware.
+v0.1.6 retains the Raspberry Pi 5 and Ubuntu Server 24.04 LTS ARM64 baseline. See the [hardware checklist](acceptance.md) for confirmed and pending acceptance.

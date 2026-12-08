@@ -5,7 +5,7 @@
     port: "{{ cockpit_port | string }}"
     proto: tcp
     from_ip: "{{ item }}"
-    comment: Home Pi Infra Cockpit LAN
+    comment: Home Edge Infra Cockpit LAN
   loop: "{{ cockpit_allowed_networks }}"
 
 - name: Allow Cockpit access through Tailscale
@@ -15,5 +15,5 @@
     proto: tcp
     interface: tailscale0
     direction: in
-    comment: Home Pi Infra Cockpit Tailscale
+    comment: Home Edge Infra Cockpit Tailscale
   when: tailscale_enabled | bool

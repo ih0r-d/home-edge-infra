@@ -14,7 +14,7 @@
     rule: limit
     port: "{{ security_ssh_port | string }}"
     proto: tcp
-    comment: Home Pi Infra SSH
+    comment: "{{ infra_managed_product_name }} SSH"
 
 - name: Configure firewall logging
   community.general.ufw:
@@ -28,7 +28,7 @@
     to_ip: "{{ item.1 }}"
     interface: "{{ item.0 }}"
     direction: in
-    comment: Home Pi Infra mDNS
+    comment: "{{ infra_managed_product_name }} mDNS"
   loop: >-
     {{
       ansible_facts.interfaces

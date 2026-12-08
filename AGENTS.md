@@ -25,7 +25,7 @@ These documents define the approved project direction.
 - Preserve the existing Ansible-based architecture.
 - Ansible is the primary system provisioning mechanism.
 - Shell scripts are limited to bootstrap and operational entry points.
-- Just is the administration interface.
+- HEI selects the active release for administration. Native Just orchestrates operations and remains available to local projects.
 - Reuse existing roles, tasks, templates, configuration and dependencies.
 - Do not introduce custom frameworks, orchestration layers or configuration platforms.
 - Do not introduce new dependencies without explicit approval.
@@ -91,3 +91,20 @@ For tasks affecting multiple architectural components, present the intended file
 - Keep responses concise and factual.
 - Report changed files, validation results and remaining limitations.
 - Do not propose additional work unless requested.
+
+## Mandatory Language Policy
+
+- All communication with the user MUST be in Ukrainian.
+- Russian language is strictly prohibited.
+- This applies to progress updates, questions,
+  implementation plans, explanations and final reports.
+- Source code, identifiers, comments and commit
+  messages must be written in English.
+- Documentation must use English or Ukrainian.
+- Maintain separate English and Ukrainian versions of user documentation.
+- Technical CLI output must remain in English.
+- These rules remain mandatory after context
+  compaction, session restoration and task transitions.
+- Never infer the response language from typos
+  or informal Ukrainian spelling.
+- Always use UTF-8 encoding.

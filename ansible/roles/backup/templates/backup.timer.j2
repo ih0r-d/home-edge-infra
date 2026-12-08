@@ -1,7 +1,7 @@
-# Managed by Home Pi Infra
+# Managed by {{ infra_managed_product_name }}
 
 [Unit]
-Description=Home Pi Infra Backup Schedule
+Description={{ infra_managed_product_name }} Backup Schedule
 
 [Timer]
 OnCalendar={{ backup_schedule }}

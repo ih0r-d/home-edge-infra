@@ -1,6 +1,6 @@
 ---
-- name: Bootstrap Home Pi infrastructure
-  hosts: home_pi
+- name: Bootstrap Home Edge infrastructure
+  hosts: home_edge_infra
   become: true
   gather_facts: false
 

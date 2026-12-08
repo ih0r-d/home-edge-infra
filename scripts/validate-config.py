@@ -158,15 +158,28 @@ def trusted_host_config_exists(path: Path) -> bool:
     return True
 
 
+def physical_host_config(path: Path) -> Path:
+    """Accept only the exact root-owned directory bridge used by the legacy upgrade."""
+    canonical = Path("/etc/home-edge-infra")
+    legacy = Path("/etc/home-pi-infra")
+    if path == canonical / "config.yaml" and canonical.is_symlink():
+        if canonical.lstat().st_uid != 0 or canonical.readlink() != legacy:
+            raise ValueError("Untrusted Home Edge Infra configuration bridge")
+        return legacy / path.name
+    return path
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--host-config", type=Path, help="validate the controller's host configuration and its path")
     mode.add_argument("--disabled-optional", type=Path, help="print disabled optional services from a host configuration")
+    mode.add_argument("--resolve-host-config", type=Path, help="validate and print the physical host configuration path")
     mode.add_argument("--effective-types", action="store_true", help="validate Ansible type names from standard input")
     parser.add_argument("overrides", nargs="*", type=Path, help="validate additional configuration files")
     args = parser.parse_args()
-    static_check = args.host_config is None and args.disabled_optional is None and not args.effective_types
+    host_config = args.host_config or args.resolve_host_config
+    static_check = host_config is None and args.disabled_optional is None and not args.effective_types
     if not static_check and args.overrides:
         parser.error("validation modes cannot be combined with positional configuration files")
 
@@ -184,8 +197,11 @@ def main() -> int:
             return 0
 
         if args.disabled_optional is not None:
-            validate_overrides(args.disabled_optional, defaults)
-            effective = defaults | load_mapping(args.disabled_optional)
+            path = physical_host_config(args.disabled_optional)
+            if not trusted_host_config_exists(path):
+                raise ValueError("Host configuration is absent")
+            validate_overrides(path, defaults)
+            effective = defaults | load_mapping(path)
             optional = {
                 "Tailscale": "tailscale_enabled",
                 "Samba": "samba_enabled",
@@ -195,17 +211,18 @@ def main() -> int:
             print(",".join(label for label, key in optional.items() if not effective[key]))
             return 0
 
-        if args.host_config is not None:
+        if host_config is not None:
+            path = physical_host_config(host_config)
             try:
-                if not trusted_host_config_exists(args.host_config):
+                if not trusted_host_config_exists(path):
                     print("absent")
                     return 0
-                validate_overrides(args.host_config, defaults)
+                validate_overrides(path, defaults)
             except PermissionError as error:
                 raise ValueError(
-                    f"{args.host_config}: the Ansible controller user must be able to traverse its parents and read it"
+                    f"{host_config}: the Ansible controller user must be able to traverse its parents and read it"
                 ) from error
-            print("present")
+            print(path if args.resolve_host_config is not None else "present")
             return 0
 
         for path in [EXAMPLE_FILE, *args.overrides]:

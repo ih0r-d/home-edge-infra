@@ -48,15 +48,15 @@ class StageRunnerTests(unittest.TestCase):
     def test_stage_progress_logging_and_exit_status(self) -> None:
         result = self.run_stage(
             "--completed", "System",
-            "--run", "Bootstrap", "--", "bash", "-c", "sleep .15; printf 'changed: [fixture]\\n'",
+            "--run", "Bootstrap", "--", "bash", "-c", "sleep .15; printf '[CHANGED] fixture\\n'",
             "--run", "Readiness", "--", "bash", "-c", "printf 'readiness passed\\n'",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("✓ System completed", result.stdout)
+        self.assertIn("[PENDING]", result.stdout)
         self.assertIn("Tailscale disabled", result.stdout)
         self.assertIn("[3/3]", result.stdout)
-        self.assertIn("changed: [fixture]", result.stdout)
-        self.assertIn("Readiness completed", result.stdout)
+        self.assertIn("[CHANGED] fixture", result.stdout)
+        self.assertIn("[OK] Readiness", result.stdout)
         self.assertNotIn("\x1b[", result.stdout + result.stderr)
         log_path = Path(re.search(r"Log: (\S+)", result.stdout).group(1))  # type: ignore[union-attr]
         self.assertEqual(log_path.stat().st_mode & 0o777, 0o600)
@@ -68,6 +68,18 @@ class StageRunnerTests(unittest.TestCase):
         self.assertIn("Bootstrap failed", result.stdout + result.stderr)
         self.assertIn("exit 23", result.stderr)
         self.assertIn("safe failure", next(self.logs.glob("*.log")).read_text())
+
+    def test_compact_dependencies_preserve_native_diagnostics(self) -> None:
+        result = self.run_stage(
+            "--run", "Bootstrap", "--", "bash", "-c",
+            "printf '%s\\n' 'warning: fixture warning' 'error: cannot resolve fixture dependency' 'ERROR! fixture collection failure' 'routine informational line' >&2; exit 17",
+        )
+        self.assertEqual(result.returncode, 17)
+        self.assertIn("warning: fixture warning", result.stderr)
+        self.assertIn("error: cannot resolve fixture dependency", result.stderr)
+        self.assertIn("ERROR! fixture collection failure", result.stderr)
+        self.assertNotIn("routine informational line", result.stdout + result.stderr)
+        self.assertIn("routine informational line", next(self.logs.glob("*.log")).read_text())
 
     def test_log_retention_removes_only_expired_log_files(self) -> None:
         expired = self.logs / "expired.log"
@@ -122,16 +134,30 @@ class StageRunnerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("arg with spaces", result.stdout)
 
+    def test_ascii_status_encoding_under_both_locales(self) -> None:
+        for locale in ("C", "en_US.UTF-8"):
+            with self.subTest(locale=locale):
+                result = self.run_stage("--run", "Bootstrap", "--", "true",
+                                        env={"TERM": "dumb", "LC_ALL": locale})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(result.stdout.isascii(), result.stdout)
+                self.assertNotIn("\033[", result.stdout + result.stderr)
+
     def test_terminal_cursor_is_restored_after_interrupt(self) -> None:
+        for received, status in [(signal.SIGINT, 130), (signal.SIGTERM, 143), (signal.SIGHUP, 129)]:
+            with self.subTest(received=received):
+                self.assert_terminal_interrupt(received, status)
+
+    def assert_terminal_interrupt(self, received, status) -> None:
         master, slave = pty.openpty()
-        child_terminated = self.root / "child-terminated"
+        child_terminated = self.root / f"child-terminated-{received.name}"
         os.set_blocking(master, False)
         flags = fcntl.fcntl(master, fcntl.F_GETFL)
         fcntl.fcntl(master, fcntl.F_SETFL, flags | os.O_NONBLOCK)
         proc = subprocess.Popen(
             [str(RUNNER), "test", "false", str(ROOT), "--plan", "Bootstrap", "--log-root", str(self.logs),
              "--run", "Bootstrap", "--", "bash", "-c",
-             'trap \'printf terminated > "$1"; exit 130\' TERM; printf "child-ready\\n"; while :; do sleep .1; done',
+             'trap \'printf terminated > "$1"; exit 130\' TERM; printf "[WARN] child-ready\\n"; while :; do sleep .1; done',
              "child", str(child_terminated)],
             stdin=slave,
             stdout=slave,
@@ -141,32 +167,38 @@ class StageRunnerTests(unittest.TestCase):
         )
         os.close(slave)
         output = b""
-        deadline = time.time() + 3
-        while b"child-ready" not in output and time.time() < deadline:
-            ready, _, _ = select.select([master], [], [], 0.1)
-            if ready:
-                output += os.read(master, 4096)
-        self.assertIn(b"child-ready", output)
-        proc.send_signal(signal.SIGINT)
+
+        def read_output(timeout: float) -> bytes:
+            if select.select([master], [], [], timeout)[0]:
+                try:
+                    return os.read(master, 4096)
+                except (BlockingIOError, OSError):
+                    return b""
+            return b""
+
         try:
-            proc.wait(timeout=4)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            self.fail("runner did not exit after interruption")
-        while select.select([master], [], [], 0)[0]:
-            try:
-                chunk = os.read(master, 4096)
-                if not chunk:
-                    break
+            deadline = time.monotonic() + 5
+            while b"child-ready" not in output and proc.poll() is None and time.monotonic() < deadline:
+                output += read_output(0.1)
+            self.assertIn(b"child-ready", output)
+            proc.send_signal(received)
+            deadline = time.monotonic() + 5
+            while proc.poll() is None and time.monotonic() < deadline:
+                output += read_output(0.1)
+            proc.wait(timeout=max(0, deadline - time.monotonic()))
+            while chunk := read_output(0):
                 output += chunk
-            except (BlockingIOError, OSError):
-                break
-        os.close(master)
-        self.assertEqual(proc.returncode, 130)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            os.close(master)
+        self.assertEqual(proc.returncode, status)
         self.assertNotIn(b"\x1b[?25l", output)
         self.assertIn(b"\r\x1b[K", output)
+        self.assertNotIn(b"[0/1]", output)
         self.assertEqual(child_terminated.read_text(), "terminated")
-        self.assertEqual(list(self.root.glob("hpi-stage.*")), [])
+        self.assertEqual(list(self.root.glob("hei-stage.*")), [])
 
 
 class GlobalJustLauncherTests(unittest.TestCase):
@@ -264,12 +296,12 @@ class AnsibleCallbackTests(unittest.TestCase):
 
     def test_warning_no_log_failure_and_compact_summary_callbacks(self) -> None:
         os.environ["ANSIBLE_LOCAL_TEMP"] = str(self.root)
-        os.environ["HOME_PI_INFRA_LOG_PATH"] = str(self.log)
-        os.environ["HOME_PI_INFRA_VERBOSE"] = "0"
+        os.environ["HOME_EDGE_INFRA_LOG_PATH"] = str(self.log)
+        os.environ["HOME_EDGE_INFRA_VERBOSE"] = "0"
         os.environ["ANSIBLE_CALLBACK_PLUGINS"] = str(ROOT / "ansible/callback_plugins")
         from ansible.plugins.loader import callback_loader
 
-        callback = callback_loader.get("home_pi_compact")
+        callback = callback_loader.get("home_edge_infra_compact")
         self.assertFalse(callback.get_option("display_ok_hosts"))
         self.assertFalse(callback.get_option("display_skipped_hosts"))
         callback._dump_results = lambda value: str(value)
@@ -290,6 +322,9 @@ class AnsibleCallbackTests(unittest.TestCase):
             task_name = "fixture unchanged task"
             result = {"changed": False, "warnings": ["fixture warning"]}
             warnings = ["fixture warning"]
+
+            def is_changed(self):
+                return bool(self.result.get("changed"))
             deprecations: list[str] = []
 
         handled: list[object] = []
@@ -311,9 +346,9 @@ class AnsibleCallbackTests(unittest.TestCase):
             task_name = "create fixture directory"
 
         callback.v2_runner_on_ok(ChangedResult())
-        self.assertEqual(displayed, ["changed: [fixture-pi] create fixture directory"])
+        self.assertEqual(displayed, ["[CHANGED] create fixture directory"])
         callback.v2_playbook_on_task_start(Task(), False)
-        self.assertEqual(displayed, ["changed: [fixture-pi] create fixture directory"])
+        self.assertEqual(displayed, ["[CHANGED] create fixture directory"])
 
         class SecretResult(Result):
             task = Task(no_log=True)
@@ -330,9 +365,8 @@ class AnsibleCallbackTests(unittest.TestCase):
             task_name = "fixture failure task"
             result = {"failed": True, "msg": "fixture failure diagnostics"}
 
-        with mock.patch.object(type(callback).__mro__[1], "v2_runner_on_failed", return_value=None) as parent:
-            callback.v2_runner_on_failed(FailedResult())
-        parent.assert_called_once()
+        callback.v2_runner_on_failed(FailedResult())
+        self.assertTrue(any("fixture failure diagnostics" in line for line in displayed))
         self.assertIn("fixture failure diagnostics", self.log.read_text())
 
         class SecretFailure(FailedResult):
@@ -355,7 +389,7 @@ class AnsibleCallbackTests(unittest.TestCase):
                 return {"changed": 2, "failures": 0, "unreachable": 0}
 
         callback.v2_playbook_on_stats(Stats())
-        self.assertIn("Changed: 2  Warnings: 2  Failed: 0", output)
+        self.assertIn("Changed: 2 | Warnings: 2 | Failed: 0", output)
 
 
 if __name__ == "__main__":

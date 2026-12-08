@@ -10,12 +10,12 @@ backup_environment_path: "{{ backup_config_directory }}/backup.env"
 
 backup_password_path: "{{ backup_config_directory }}/repository.password"
 
-backup_script_path: /usr/local/sbin/home-pi-backup
+backup_script_path: /usr/local/sbin/{{ backup_unit_basename }}
 
-backup_service_name: home-pi-backup.service
-backup_timer_name: home-pi-backup.timer
+backup_service_name: "{{ backup_unit_basename }}.service"
+backup_timer_name: "{{ backup_unit_basename }}.timer"
 
-backup_cache_directory: /var/cache/home-pi-backup
+backup_cache_directory: /var/cache/{{ backup_unit_basename }}
 
 backup_compression: auto
 
@@ -27,3 +27,6 @@ backup_excludes:
   - "*.sock"
   - "__pycache__"
   - ".cache"
+
+# Preserve existing unit names across a rollback of a migrated host.
+backup_unit_basename: "{{ 'home-pi-backup' if infra_legacy_layout else 'home-edge-backup' }}"

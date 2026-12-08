@@ -1,8 +1,8 @@
-# Home Pi Infra
+# Home Edge Infra
 
 ## Vision
 
-A lightweight, general-purpose Personal Edge Server running on Raspberry Pi.
+Declarative infrastructure for personal edge servers. The supported baseline is Raspberry Pi 5 with Ubuntu Server 24.04 LTS ARM64.
 
 The project provides automated infrastructure provisioning and a reliable foundation for independent personal applications, development workloads and experiments.
 
@@ -47,13 +47,14 @@ The intended installation workflow:
 4. Execute a single installation command.
 5. Let Ansible automatically configure the infrastructure.
 
-The intended remote installation interface is:
+Run installation on the Raspberry Pi over SSH using a published release.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-pi-infra/main/install.sh | bash -s -- --config ~/config.yaml
+curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-edge-infra/v0.1.6/install.sh \
+  | sudo bash -s -- --version 0.1.6 --config "$HOME/config.yaml"
 ```
 
-This is a target interface. Its implementation and runtime behavior must be verified before being described as operational.
+The installer verifies the release and activates it after Ansible readiness checks. See the [installation guide](installation.md) and [migration procedure](recovery.md).
 
 ## Architecture
 
@@ -61,7 +62,7 @@ Ansible owns infrastructure provisioning.
 
 The installer prepares dependencies and invokes Ansible.
 
-Just provides operational and administrative commands.
+Just orchestrates operations. The thin `hei` wrapper selects the active release, and native Just continues to discover local projects.
 
 Applications remain independent from infrastructure provisioning.
 
@@ -118,7 +119,7 @@ There are no mandatory application containers.
 - Camera management.
 - Kubernetes.
 - Custom orchestration platforms.
-- Custom management CLI.
+- Separate management frameworks.
 - Unnecessary architectural abstractions.
 
 ## Engineering Principles
@@ -142,3 +143,34 @@ This document defines the approved target direction.
 The roadmap defines approved implementation stages.
 
 Differences between current and target behavior must be documented rather than silently resolved through unapproved architectural changes.
+
+## Product roadmap
+
+The [English roadmap](ROADMAP.md) and [Ukrainian roadmap](ROADMAP.uk.md) describe releases through v1.0.0. Ubuntu Server, Debian and Raspberry Pi OS Lite 64-bit on ARM64 and AMD64 are future v0.2.0 targets. Exact supported distribution releases will be selected during v0.2.0 planning.
+
+## Release identity
+
+`scripts/project.sh` defines the product name, slug, command, owner and default hostname for installed shell tooling and release packaging. `VERSION` defines the release version. `scripts/release.py` checks the duplicate values required by the standalone downloader, launcher, package and Ansible defaults. Legacy paths and names are explicit compatibility values.
+
+## Publishing the transition release
+
+After review and validation, commit and push the migration changes to `main` before creating the version tag. Rename the GitHub repository from `home-pi-infra` to `home-edge-infra` in **Settings → General** and update the local remote:
+
+```bash
+git remote set-url origin https://github.com/ih0r-d/home-edge-infra.git
+git fetch origin main
+git tag -a v0.1.6 -m "Release v0.1.6"
+git push origin v0.1.6
+```
+
+The tag runs the release workflow. It builds and publishes `home-edge-infra-0.1.6.tar.gz` with `SHA256SUMS.edge` and the byte-identical `home-pi-infra-0.1.6.tar.gz` with `SHA256SUMS`. The old installer requires the original archive root and one checksum entry naming its expected file. Later releases use the canonical archive prefix and `SHA256SUMS`.
+
+Before upgrading the Pi, check that both manifests resolve from their respective repository paths and reference the expected files. Keep the old repository name available for the GitHub redirect.
+
+```bash
+gh release view v0.1.6 --repo ih0r-d/home-edge-infra --json assets --jq '.assets[].name'
+curl -fsSL https://github.com/ih0r-d/home-pi-infra/releases/download/v0.1.6/SHA256SUMS
+curl -fsSL https://github.com/ih0r-d/home-edge-infra/releases/download/v0.1.6/SHA256SUMS.edge
+```
+
+See [migration and recovery](recovery.md) for the commands on the Raspberry Pi.

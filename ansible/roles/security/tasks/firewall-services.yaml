@@ -21,15 +21,15 @@
         enabled: "{{ samba_enabled }}"
         port: 445
         networks: "{{ samba_allowed_networks }}"
-        comment: Home Pi Infra SEC-03 Samba
+        comment: "{{ infra_managed_product_name }} SEC-03 Samba"
         marker: "486f6d6520506920496e667261205345432d30332053616d6261"
       cockpit:
         enabled: "{{ cockpit_enabled }}"
         port: "{{ cockpit_port }}"
         networks: "{{ cockpit_allowed_networks }}"
-        comment: Home Pi Infra SEC-03 Cockpit
+        comment: "{{ infra_managed_product_name }} SEC-03 Cockpit"
         marker: "486f6d6520506920496e667261205345432d303320436f636b706974"
-    security_ufw_probe_comment: Home Pi Infra SEC-03 probe
+    security_ufw_probe_comment: "{{ infra_managed_product_name }} SEC-03 probe"
     security_ufw_probe_marker: "486f6d6520506920496e667261205345432d30332070726f6265"
     security_ufw_tuple_pattern: "(?m)^### tuple ### ([^\\r\\n]+)$"
     security_ufw_ipv6_setting: >-

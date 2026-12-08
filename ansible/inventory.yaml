@@ -1,7 +1,7 @@
 ---
 all:
   children:
-    home_pi:
+    home_edge_infra:
       hosts:
         localhost:
           ansible_connection: local

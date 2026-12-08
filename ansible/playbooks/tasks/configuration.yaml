@@ -12,8 +12,8 @@
     argv:
       - "{{ ansible_playbook_python }}"
       - "{{ playbook_dir }}/../../scripts/validate-config.py"
-      - --host-config
-      - /etc/home-pi-infra/config.yaml
+      - --resolve-host-config
+      - /etc/home-edge-infra/config.yaml
     expand_argument_vars: false
   delegate_to: localhost
   become: false
@@ -21,11 +21,27 @@
   changed_when: false
   check_mode: false
 
+- name: Select the installed configuration layout
+  ansible.builtin.set_fact:
+    infra_legacy_layout: "{{ infra_host_config_validation.stdout == '/etc/home-pi-infra/config.yaml' }}"
+    infra_managed_product_name: >-
+      {{ 'Home Pi Infra' if infra_host_config_validation.stdout == '/etc/home-pi-infra/config.yaml'
+         else 'Home Edge Infra' }}
+
 - name: Load host configuration
   ansible.builtin.include_vars:
-    file: /etc/home-pi-infra/config.yaml
-  when: infra_host_config_validation.stdout == 'present'
+    file: "{{ infra_host_config_validation.stdout }}"
+  when: infra_host_config_validation.stdout != 'absent'
+  register: infra_host_config_overrides
   no_log: true
+
+- name: Preserve the hostname when the migrated configuration omits it
+  ansible.builtin.set_fact:
+    system_hostname: "{{ ansible_facts.hostname }}"
+  when:
+    - infra_legacy_layout
+    - "'system_hostname' not in infra_host_config_overrides.ansible_facts"
+
 
 - name: Validate effective configuration types before provisioning
   ansible.builtin.command:

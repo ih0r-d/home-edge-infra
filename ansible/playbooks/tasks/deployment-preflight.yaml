@@ -76,12 +76,12 @@
 - name: Verify infrastructure configuration location
   ansible.builtin.assert:
     that:
-      - infra_config_dir == '/etc/home-pi-infra'
-    fail_msg: The infrastructure configuration directory must be /etc/home-pi-infra.
+      - infra_config_dir == '/etc/home-edge-infra' or (infra_legacy_layout and infra_config_dir == '/etc/home-pi-infra')
+    fail_msg: The infrastructure configuration directory must be /etc/home-edge-infra.
 
 - name: Inspect infrastructure configuration directory
   ansible.builtin.stat:
-    path: "{{ infra_config_dir }}"
+    path: "{{ '/etc/home-pi-infra' if infra_legacy_layout else infra_config_dir }}"
     follow: false
     get_checksum: false
   register: deployment_config_directory

@@ -2,7 +2,7 @@
 # Display Cockpit socket status
 [group('administration')]
 cockpit-status:
-    printf '\n{{ cyan }}HOME PI INFRA · COCKPIT STATUS{{ reset }}\n'
+    printf '\n{{ cyan }}{{ project_banner }} · COCKPIT STATUS{{ reset }}\n'
     printf '%s\n' '{{ separator }}'
     systemctl status cockpit.socket --no-pager
     printf '%s\n\n' '{{ separator }}'
@@ -10,7 +10,7 @@ cockpit-status:
 # Display Cockpit service logs
 [group('administration')]
 cockpit-logs lines="100":
-    printf '\n{{ cyan }}HOME PI INFRA · COCKPIT LOGS{{ reset }}\n'
+    printf '\n{{ cyan }}{{ project_banner }} · COCKPIT LOGS{{ reset }}\n'
     printf '%s\n' '{{ separator }}'
     sudo journalctl -u cockpit.socket -u cockpit.service -n "{{ lines }}" --no-pager
     printf '%s\n\n' '{{ separator }}'
@@ -18,7 +18,7 @@ cockpit-logs lines="100":
 # Display Cockpit listening configuration
 [group('administration')]
 cockpit-listen:
-    printf '\n{{ cyan }}HOME PI INFRA · COCKPIT NETWORK{{ reset }}\n'
+    printf '\n{{ cyan }}{{ project_banner }} · COCKPIT NETWORK{{ reset }}\n'
     printf '%s\n' '{{ separator }}'
     systemctl show cockpit.socket --property=Listen --value
     printf '%s\n\n' '{{ separator }}'

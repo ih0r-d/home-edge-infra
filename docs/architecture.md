@@ -32,13 +32,13 @@ flowchart LR
 | `/srv/backups` | Backup staging. The Restic repository is configured separately. |
 | `/srv/logs` | Persistent file logs for applications configured to use this path. |
 
-Bootstrap prepares the eight top-level directories with `root:root` and mode `0755` by default and preserves the metadata of an existing shared directory. It verifies the configured SSD UUID before applying directory permissions. Configure infrastructure overrides in `/etc/home-pi-infra/config.yaml` and keep that file root-owned.
+Bootstrap prepares the eight top-level directories with `root:root` and mode `0755` by default and preserves the metadata of an existing shared directory. It verifies the configured SSD UUID before applying directory permissions. Configure infrastructure overrides in `/etc/home-edge-infra/config.yaml` and keep that file root-owned.
 
 ## Configuration and entry points
 
-The platform defaults in `config/defaults/` are grouped by system, infrastructure, storage, Docker, security, Tailscale, Samba, Cockpit and backup. Use [config/config.example.yaml](../config/config.example.yaml) to prepare the host overrides and set the UUID of the already formatted SSD. Samba and Cockpit are opt-in through `samba_enabled` and `cockpit_enabled`. Restic and its timer retain their existing enable flags. Tailscale enrollment can use an optional protected key file or the existing manual `just tailscale-login` command. Avahi advertises the configured host name over mDNS as `<hostname>.local`. UFW permits incoming UDP 5353 only to the IPv4 and IPv6 mDNS multicast destinations on every Ethernet and Wi-Fi interface, independent of default-route priority; loopback, Docker and Tailscale interfaces are excluded.
+The platform defaults in `config/defaults/` are grouped by system, infrastructure, storage, Docker, security, Tailscale, Samba, Cockpit and backup. Use [config/config.example.yaml](../config/config.example.yaml) to prepare the host overrides and set the UUID of the already formatted SSD. Samba and Cockpit are opt-in through `samba_enabled` and `cockpit_enabled`. Restic and its timer retain their existing enable flags. Tailscale enrollment can use an optional protected key file or the existing manual `hei tailscale-login` command. Avahi advertises the configured host name over mDNS as `<hostname>.local`. UFW permits incoming UDP 5353 only to the IPv4 and IPv6 mDNS multicast destinations on every Ethernet and Wi-Fi interface, independent of default-route priority; loopback, Docker and Tailscale interfaces are excluded.
 
-`just bootstrap` provisions Ubuntu, the SSD and enabled infrastructure components. `just deploy` runs a read-only readiness check for the mounted SSD, all eight physical directories and their filesystem UUIDs, the active runtime units, and the paths used by Docker and containerd. It checks the Compose plugin with `docker compose version`. Use `just version`, `just update VERSION`, `just rollback VERSION` and `just doctor` for release lifecycle and read-only diagnostics. See [installation](installation.md) and [recovery](recovery.md).
+`hei bootstrap` provisions Ubuntu, the SSD and enabled infrastructure components. `hei deploy` runs a read-only readiness check for the mounted SSD, all eight physical directories and their filesystem UUIDs, the active runtime units, and the paths used by Docker and containerd. It checks the Compose plugin with `docker compose version`. Use `hei version`, `hei update VERSION`, `hei rollback VERSION` and `hei doctor` for release lifecycle and read-only diagnostics. See [installation](installation.md) and [recovery](recovery.md).
 
 ### Security defaults
 
@@ -46,11 +46,11 @@ SSH listens on port 22 by default, permits public-key authentication, disables p
 
 Set `docker_authorized_users` in the host configuration to add existing users to the `docker` group while preserving their other supplementary groups. Docker group membership grants root-equivalent privileges. A user must start a new SSH session for the group change to take effect. The Docker socket permissions and TCP listeners are not relaxed.
 
-`just config-check` checks the defaults and example. To additionally check an existing host override file before provisioning, run `uv run --locked python scripts/validate-config.py /etc/home-pi-infra/config.yaml` from the checkout with permission to read the file. This check rejects duplicate and unknown keys, including retired keys. The Ansible host configuration loader itself remains unchanged.
+`just config-check` checks the defaults and example. To additionally check an existing host override file before provisioning, run `uv run --locked python scripts/validate-config.py /etc/home-edge-infra/config.yaml` from the checkout with permission to read the file. This check rejects duplicate and unknown keys, including retired keys. Ansible verifies the configuration before either playbook runs.
 
 ### Validation scope
 
-`just validate` runs Ansible syntax checks, active YAML lint, offline Ansible lint using installed collections, and configuration validation. Install the project tools and collections with `just dependencies` before validation. `just lint-yaml` applies `.yamllint.yaml` in strict mode to `ansible/`, `config/`, `.github/`, `.ansible-lint`, `.yamllint.yaml` and `.sops.yaml`. Add new active YAML directories to this explicit list when introducing them.
+`just validate` runs Ansible syntax checks, active YAML lint, offline Ansible lint using installed collections, and configuration validation. Install the project tools and collections with `just dependencies` before validation. `just lint-yaml` applies `.yamllint.yaml` in strict mode to `ansible/`, `config/`, `tests/fixtures/`, `.github/`, `.ansible-lint`, `.yamllint.yaml` and `.sops.yaml`. Add new active YAML directories to this explicit list when introducing them.
 
 `just lint-audit-yaml` applies the same rules separately to `docs/audit/` and returns the linter's exit code. The archived inventories have existing indentation errors and line-length warnings. Those diagnostics belong to this separate check.
 
@@ -97,4 +97,4 @@ If an existing Pi has the old Compose project, smart-home paths below `/srv/serv
 | SUP-02 | **Resolved by removal** from the managed baseline. Home Assistant and its embedded go2rtc are outside the baseline. Existing images and third-party workloads still need independent inventory. |
 | SUP-03 | **Resolved by removal** from the managed baseline. Any retained Mosquitto 2.0.22 installation still needs its own advisory review. |
 
-The historical findings remain in the [audit register](audit/en/findings-register.md). Broader storage, security, backup, release integrity and application lifecycle work remains open. Phase 01 used static checks and an isolated readiness test with simulated storage and Docker responses. Live Pi readiness remains unverified.
+The historical findings remain in the [audit register](audit/en/findings-register.md). Broader storage, security, backup, release integrity and application lifecycle work remains open. Phase 01 used static checks and an isolated readiness test with simulated storage and Docker responses. See the [hardware checklist](acceptance.md) for the current Pi baseline.

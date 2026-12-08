@@ -1,107 +1,110 @@
 ---
-- name: Create protected directory for the native Just executable
-  ansible.builtin.file:
-    path: /usr/local/libexec/home-pi-infra
-    state: directory
-    owner: root
-    group: root
-    mode: "0755"
-
-- name: Inspect native Just executable
-  ansible.builtin.stat:
-    path: /usr/local/libexec/home-pi-infra/just-native
-    follow: false
-  register: base_native_just
-
-- name: Inspect installed Just command
+- name: Inspect the installed Just command
   ansible.builtin.stat:
     path: /usr/local/bin/just
+    checksum_algorithm: sha256
     follow: false
   register: base_installed_just
-  when: not base_native_just.stat.exists
+  tags:
+    - hei-activate
 
-- name: Require an installed native Just executable for first-time migration
+- name: Verify the installed Just command has a trusted owner and type
   ansible.builtin.assert:
     that:
-      - base_installed_just.stat.exists
-      - base_installed_just.stat.isreg
-      - not base_installed_just.stat.islnk
-    fail_msg: >-
-      A native Just executable is required at /usr/local/bin/just before the
-      Home Pi Infra Just launcher can be installed.
-  when: not base_native_just.stat.exists
+      - base_installed_just.stat.isreg | default(false)
+      - base_installed_just.stat.uid | default(-1) == 0
+      - not (base_installed_just.stat.wgrp | default(true))
+      - not (base_installed_just.stat.woth | default(true))
+      - base_installed_just.stat.executable | default(false)
+    fail_msg: The installer must provide a trusted native Just executable.
+  tags:
+    - hei-activate
 
-- name: Move native Just executable to its non-recursive path
-  ansible.builtin.copy:
-    src: /usr/local/bin/just
-    dest: /usr/local/libexec/home-pi-infra/just-native
-    remote_src: true
-    owner: root
-    group: root
-    mode: "0755"
-  when: not base_native_just.stat.exists
-
-- name: Verify native Just executable at its stable path
+- name: Inspect the HEI installation path
   ansible.builtin.stat:
-    path: /usr/local/libexec/home-pi-infra/just-native
+    path: /usr/local/bin/hei
     follow: false
-  register: base_native_just
+    get_checksum: false
+  register: base_hei_command
 
-- name: Require a root-owned regular native Just executable
+- name: Validate ownership of an existing HEI command
   ansible.builtin.assert:
     that:
-      - base_native_just.stat.exists
-      - base_native_just.stat.isreg
-      - not base_native_just.stat.islnk
-      - base_native_just.stat.executable
-      - base_native_just.stat.pw_name == 'root'
-    fail_msg: >-
-      The native Just executable must be a root-owned executable regular file
-      at /usr/local/libexec/home-pi-infra/just-native.
+      - base_hei_command.stat.isreg | default(false)
+      - base_hei_command.stat.uid | default(-1) == 0
+      - not (base_hei_command.stat.wgrp | default(true))
+      - not (base_hei_command.stat.woth | default(true))
+    fail_msg: The existing HEI path is not a trusted regular file.
+  when: base_hei_command.stat.exists
 
-- name: Inspect native Just executable format
-  ansible.builtin.command:
-    argv:
-      - od
-      - -An
-      - -tx1
-      - -N4
-      - /usr/local/libexec/home-pi-infra/just-native
-  register: base_native_just_format
-  changed_when: false
-
-- name: Reject recursive Just launcher as the native executable
-  ansible.builtin.assert:
-    that:
-      - base_native_just_format.stdout.split() | join(' ') == '7f 45 4c 46'
-    fail_msg: The native Just executable must be an ELF binary, not a launcher script.
-
-- name: Inspect the installed global Just launcher
-  ansible.builtin.stat:
-    path: /usr/local/bin/just
-    follow: false
-  register: base_global_just_launcher
-
-- name: Check whether the installed launcher routes bootstrap and deploy
+- name: Verify an existing HEI command is managed by this project
   ansible.builtin.command:
     argv:
       - grep
-      - -Fq
-      - bootstrap|deploy
-      - /usr/local/bin/just
-  register: base_global_just_routes
+      - -Fxq
+      - '# Managed by Home Edge Infra'
+      - /usr/local/bin/hei
   changed_when: false
-  failed_when: base_global_just_routes.rc not in [0, 1]
-  when:
-    - base_global_just_launcher.stat.exists
-    - base_global_just_launcher.stat.isreg
-    - not base_global_just_launcher.stat.islnk
+  check_mode: false
+  when: base_hei_command.stat.exists
 
-- name: Install global Home Pi Infra Just launcher
+- name: Install the HEI command
   ansible.builtin.copy:
-    src: "{{ playbook_dir }}/../../scripts/just-wrapper.sh"
-    dest: /usr/local/bin/just
+    src: "{{ playbook_dir }}/../../scripts/hei.sh"
+    dest: /usr/local/bin/hei
     owner: root
     group: root
     mode: "0755"
-  when: (base_global_just_routes.rc | default(1)) != 0
+
+- name: Restore native Just after successful readiness verification
+  when:
+    - "'hei-activate' in ansible_run_tags"
+    - infra_legacy_layout
+    - base_installed_just.stat.checksum == '5514906a6dd6bed71609cb9a12e22593031d59f2423f0b73ce17f4be8adc7378'
+  tags:
+    - never
+    - hei-activate
+  block:
+    - name: Inspect preserved native Just
+      ansible.builtin.stat:
+        path: /usr/local/libexec/home-pi-infra/just-native
+        follow: false
+        get_checksum: false
+      register: base_preserved_just
+
+    - name: Verify preserved native Just
+      ansible.builtin.assert:
+        that:
+          - base_preserved_just.stat.isreg | default(false)
+          - base_preserved_just.stat.uid | default(-1) == 0
+          - not (base_preserved_just.stat.wgrp | default(true))
+          - not (base_preserved_just.stat.woth | default(true))
+          - base_preserved_just.stat.executable | default(false)
+        fail_msg: The legacy Just executable is unavailable or unsafe.
+
+    - name: Read preserved native Just binary signature
+      ansible.builtin.command:
+        argv:
+          - od
+          - -An
+          - -tx1
+          - -N4
+          - /usr/local/libexec/home-pi-infra/just-native
+      register: base_just_magic
+      changed_when: false
+      check_mode: false
+
+    - name: Prevent installation of a recursive launcher
+      ansible.builtin.assert:
+        that:
+          - base_just_magic.stdout.split() | join(' ') == '7f 45 4c 46'
+        fail_msg: The preserved Just executable is not a native ELF binary.
+
+    - name: Restore the preserved native executable atomically
+      ansible.builtin.copy:
+        src: /usr/local/libexec/home-pi-infra/just-native
+        dest: /usr/local/bin/just
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0755"

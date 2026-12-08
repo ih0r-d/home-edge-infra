@@ -1,7 +1,7 @@
 [project]
-name = "home-pi-infra"
-version = "0.1.5"
-description = "Declarative Raspberry Pi home infrastructure"
+name = "home-edge-infra"
+version = "0.1.6"
+description = "Declarative infrastructure for personal edge servers"
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
 

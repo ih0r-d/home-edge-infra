@@ -36,3 +36,6 @@ target/ export-ignore
 *.bak export-ignore
 *.swp export-ignore
 *.retry export-ignore
+
+# The original public Just launcher is retained for source compatibility tests.
+scripts/just-wrapper.sh export-ignore

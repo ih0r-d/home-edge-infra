@@ -5,7 +5,7 @@
     port: "445"
     proto: tcp
     from_ip: "{{ item }}"
-    comment: Home Pi Infra Samba LAN
+    comment: Home Edge Infra Samba LAN
   loop: "{{ samba_allowed_networks }}"
 
 - name: Allow Samba access through Tailscale
@@ -15,5 +15,5 @@
     proto: tcp
     interface: tailscale0
     direction: in
-    comment: Home Pi Infra Samba Tailscale
+    comment: Home Edge Infra Samba Tailscale
   when: tailscale_enabled | bool

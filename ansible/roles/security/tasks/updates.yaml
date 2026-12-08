@@ -2,7 +2,7 @@
 - name: Configure unattended upgrade policy
   ansible.builtin.template:
     src: unattended-upgrades.conf.j2
-    dest: /etc/apt/apt.conf.d/99-home-pi-unattended-upgrades
+    dest: "/etc/apt/apt.conf.d/99-{{ 'home-pi' if infra_legacy_layout else 'home-edge' }}-unattended-upgrades"
     owner: root
     group: root
     mode: "0644"
@@ -10,7 +10,7 @@
 - name: Configure automatic package updates
   ansible.builtin.template:
     src: auto-upgrades.conf.j2
-    dest: /etc/apt/apt.conf.d/99-home-pi-auto-upgrades
+    dest: "/etc/apt/apt.conf.d/99-{{ 'home-pi' if infra_legacy_layout else 'home-edge' }}-auto-upgrades"
     owner: root
     group: root
     mode: "0644"

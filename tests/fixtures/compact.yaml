@@ -1,0 +1,65 @@
+---
+- name: Callback fixture
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Ordinary success
+      ansible.builtin.debug:
+        msg: ordinary routine output
+
+    - name: Routine loop
+      ansible.builtin.debug:
+        var: item
+      loop:
+        - successful-item
+        - skipped-item
+      when: item != 'skipped-item'
+
+    - name: Create required fixture data
+      ansible.builtin.copy:
+        content: existing
+        dest: "{{ fixture_directory }}/unchanged"
+        mode: "0600"
+
+    - name: Apply mixed mutations
+      ansible.builtin.copy:
+        content: existing
+        dest: "{{ fixture_directory }}/{{ item }}"
+        mode: "0600"
+      loop:
+        - changed-item
+        - unchanged
+
+    - name: Inspect fixture paths
+      ansible.builtin.stat:
+        path: "{{ fixture_directory }}/{{ item }}"
+      loop:
+        - changed-item
+        - unchanged
+      register: fixture_stats
+
+    - name: Assert fixture paths are files
+      ansible.builtin.assert:
+        that:
+          - item.stat.isreg
+      loop: "{{ fixture_stats.results }}"
+      loop_control:
+        label: "{{ item.stat.path | basename }}"
+
+    - name: Emit a test warning
+      fixture_diagnostic:
+        mode: warning
+
+    - name: Protect confidential output
+      fixture_diagnostic:
+        mode: secret
+      no_log: true
+
+    - name: Report an actionable loop error
+      fixture_diagnostic:
+        mode: "{{ item }}"
+      loop:
+        - pass
+        - fail
+      when: fixture_fail | default(false) | bool

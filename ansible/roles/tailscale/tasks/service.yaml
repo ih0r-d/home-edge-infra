@@ -52,7 +52,8 @@
     - name: Check for optional Tailscale enrollment credentials
       when: tailscale_enrollment_candidate
       vars:
-        tailscale_auth_key_path: /run/home-pi-infra/tailscale.auth-key
+        tailscale_auth_key_path: >-
+          {{ '/run/home-pi-infra' if infra_legacy_layout else '/run/home-edge-infra' }}/tailscale.auth-key
       block:
         - name: Inspect Tailscale authentication key parent directories
           ansible.builtin.stat:
@@ -63,7 +64,7 @@
             get_mime: false
           loop:
             - /run
-            - /run/home-pi-infra
+            - "{{ tailscale_auth_key_path | dirname }}"
           register: tailscale_auth_key_parents
           failed_when: >-
             tailscale_auth_key_parents.stat is not defined
