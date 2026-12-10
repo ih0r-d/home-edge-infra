@@ -10,11 +10,11 @@ Keep the configuration outside Git. The installer validates it, installs it as r
 
 ## Install a release
 
-Run the installer on the Pi, replacing `0.1.6` with a published release version:
+Run the installer on the Pi, replacing `0.1.7` with a published release version:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-edge-infra/v0.1.6/install.sh \
-  | sudo bash -s -- --version 0.1.6 --config "$HOME/config.yaml"
+curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-edge-infra/v0.1.7/install.sh \
+  | sudo /bin/bash -p -s -- --version 0.1.7 --config "$HOME/config.yaml"
 ```
 
 The installer checks Ubuntu 24.04 ARM64, verifies the release archive against `SHA256SUMS`, prepares dependencies and runs the existing Ansible bootstrap and readiness playbooks. A successful message appears only after readiness passes and `/opt/home-edge-infra/current` is switched to the installed release.
@@ -23,25 +23,76 @@ To enroll a new Tailscale node automatically, provide a protected file containin
 
 ```bash
 chmod 600 "$HOME/tailscale.auth-key"
-curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-edge-infra/v0.1.6/install.sh \
-  | sudo bash -s -- --version 0.1.6 --config "$HOME/config.yaml" \
+curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-edge-infra/v0.1.7/install.sh \
+  | sudo /bin/bash -p -s -- --version 0.1.7 --config "$HOME/config.yaml" \
       --tailscale-auth-key-file "$HOME/tailscale.auth-key"
 ```
 
-The key is never stored in Git or printed by the installer. It is staged temporarily under `/run` and removed when installation exits. Without the optional file, enroll Tailscale later with `sudo hei tailscale-login`.
+The key is never stored in Git or printed by the installer. It is staged temporarily under `/run` and removed when installation exits. Without the optional file, enroll Tailscale later with `sudo hei login tailscale`.
 
-Open an SSH session on the Pi before running installation commands. Use `lsblk -f` and `sudo blkid` on the Pi to confirm the SSD partition and its UUID. The default hostname on a new installation is `home-edge`. To choose a hostname deliberately, set `system_hostname` in the host configuration and run `sudo hei bootstrap`. Plan to reconnect via the new hostname or the reserved LAN address.
+Open an SSH session on the Pi before running installation commands. Use `lsblk -f` and `sudo blkid` on the Pi to confirm the SSD partition and its UUID. The default hostname on a new installation is `home-edge`. To choose a hostname deliberately, set `system_hostname` in the host configuration and run `sudo hei apply all`. Plan to reconnect via the new hostname or the reserved LAN address.
 
-Use `hei version` and `sudo hei doctor` after installation. `hei` selects the active release from any directory and native `just` remains available for local Justfiles. Use `verbose=true` with bootstrap, deploy, dependencies, doctor, update or rollback for detailed output. For the curl installer, append `--verbose`. Logs under `/var/log/home-edge-infra/` have mode `0600` and are kept for 30 days.
+## Operate the installed host
 
-Interactive consoles show the running stage and completed count for multi-stage operations. Redirected output, CI and `TERM=dumb` use ASCII text without animation. Successful tasks and skipped loop items stay in the protected logs. Ansible `no_log` still applies.
+`hei` selects the active release from any directory. Run `hei`, `hei --version`, and `hei apply --help` for guidance.
+Native `just` discovers local Justfiles. Use native recipes for developer, validation, and release work, including
+`just dependencies`, `just validate` and `just release-build`.
 
-Run `sudo hei bootstrap` after changing `docker_authorized_users` in host configuration. Docker group membership grants root-equivalent privileges. Start a new SSH session to apply group membership. See [architecture](architecture.md) and [recovery](recovery.md).
+| Command | Arguments and privileges |
+| --- | --- |
+| `sudo hei apply COMPONENT` | `all`, `docker`, `cockpit`, `tailscale`, `samba`, `backup`, `security`. A component is required. |
+| `sudo hei doctor` | Complete diagnostics without repairs. `hei doctor samba` runs the existing `testparm` check with caller permissions. |
+| `hei status COMPONENT` | `cockpit`, `tailscale`, `samba`, `backup`. `--details` shows the socket, IPs, connections or schedule respectively. Samba connections require root. |
+| `hei logs COMPONENT --lines N` | `cockpit` or `backup`, 100 recent lines by default. Access depends on journal permissions. |
+| `sudo hei update VERSION` | Install the specified published release after verification. |
+| `sudo hei rollback VERSION` | Reconcile and activate an explicitly supported, previously installed rollback target. |
+| `sudo hei login INTEGRATION` | `tailscale` or `samba`. Samba accepts `--username USER` and defaults to `home-storage`. Enter the password interactively. |
+| `sudo hei backup run` | Start the configured Restic service. |
 
-These final lines were recorded from a real Ansible readiness run through an isolated installed `hei` launcher. The test generated the warnings and the temporary log path is shortened.
+Use `--verbose` with `apply`, complete `doctor`, `update` and `rollback`. Previously supported `verbose=true`
+remains valid. Operations requiring root check privileges before preparing the environment. Complete `doctor`
+uses the existing environment and distinguishes disabled services, unhealthy services and unavailable checks.
+It distinguishes missing, inaccessible and unsafe configuration paths. Invalid or duplicate HEI arguments return
+exit code 2. The installed launcher checks the native executable and uses a fixed command search path and a clean
+environment with terminal and locale settings. Local Just invocations keep their own environment.
 
-```text
-Changed: 0 | Warnings: 2 | Failed: 0
-[OK] Platform readiness verified
-Log: <fixture log>
-```
+### Bash and Zsh completion
+
+Ansible installs definitions in `/usr/share/bash-completion/completions/hei` and
+`/usr/local/share/zsh/site-functions/_hei`. Start a new shell session. Bash uses the standard bash-completion
+framework and Zsh uses `compinit`. If Zsh has a stale completion cache, run `autoload -Uz compinit && compinit -D`
+in the current session. Completion reads active release metadata locally. `hei rollback` suggests only eligible installed targets.
+v0.1.7 has no eligible historical targets. Upgrade from v0.1.6 remains supported.
+Ansible checks ownership, write permissions and physical destination paths before writing either completion
+definition or the launcher.
+
+### Legacy commands
+
+`hei --list` shows public help. `hei bootstrap` maps to `hei apply all`, `hei version` remains compatible, and
+`hei deploy` retains the original read-only readiness check.
+`cockpit-status`, `tailscale-status`, `samba-status` and `backup-status` map to `status COMPONENT`.
+`cockpit-listen`, `tailscale-ip`, `samba-connections` and `backup-schedule` map to `status COMPONENT --details`.
+`cockpit-logs` and `backup-logs` map to `logs COMPONENT` and retain positional limits.
+`tailscale-login` and `samba-password` map to `login INTEGRATION`, with the old positional Samba username accepted.
+`samba-check` maps to `doctor samba`, and `backup-run` maps to `backup run`.
+
+### Output and logs
+
+An interactive terminal shows the running stage, actual Ansible role or task, and elapsed time. The percentage
+is the fraction of planned stages processed, including disabled stages. It reaches 100% after required checks and
+activation succeed. Narrow terminals use a compact line. Redirected output, CI and `TERM=dumb` use sequential
+ASCII output without animation. Verbose mode preserves native diagnostics.
+Protected tasks use a generic name. Task-name templates contribute only their literal prefix to the displayed
+name. Mark tasks that handle sensitive module data with `no_log`.
+
+`Changed tasks` uses the Ansible task recap. A loop can produce several separate changed-item messages.
+The warning total counts callback diagnostics without duplicating aggregate loop events. Logs in
+`/var/log/home-edge-infra/` have mode `0600` and are retained for 30 days. Ansible `no_log` remains in effect.
+
+The standalone installer makes at most three attempts for recognized temporary APT failures, including mirror
+synchronization. Signature and configuration errors fail immediately. Integrity checks remain enforced.
+The curl installer accepts `--verbose`.
+
+Run `sudo hei apply docker` after changing `docker_authorized_users`. Docker group membership grants
+root-equivalent privileges. Start a new SSH session for the group change. See [architecture](architecture.md)
+and [recovery](recovery.md).

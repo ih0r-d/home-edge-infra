@@ -44,12 +44,12 @@ def validate_identity(project: dict) -> None:
             f'readonly ACTIVE_RELEASE="/opt/{slug}/current"',
             f"# Managed by {name}",
         ),
-        "ansible/roles/base/tasks/just.yaml": (f"    dest: /usr/local/bin/{cli}",),
+        "ansible/roles/base/tasks/just.yaml": (f"dest: /usr/local/bin/{cli}",),
         "config/defaults/system.yaml": (f"system_hostname: {hostname}",),
         "config/config.example.yaml": (f"system_hostname: {hostname}",),
     }
     for filename, expected in static_values.items():
-        lines = (ROOT / filename).read_text(encoding="utf-8").splitlines()
+        lines = {line.strip() for line in (ROOT / filename).read_text(encoding="utf-8").splitlines()}
         if any(line not in lines for line in expected):
             raise ValueError(f"{filename}: project identity does not match scripts/project.sh")
 

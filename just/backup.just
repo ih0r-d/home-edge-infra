@@ -5,7 +5,7 @@ backup_unit := shell("source \"$1/scripts/project.sh\"; if [[ -L \"$PROJECT_CONF
 backup-run:
     printf '\n{{ cyan }}{{ project_banner }} · BACKUP{{ reset }}\n'
     printf '%s\n' '{{ separator }}'
-    sudo systemctl start "{{ backup_unit }}.service"
+    elevate=(); [[ "$EUID" == 0 ]] || elevate=(sudo); "${elevate[@]}" systemctl start "{{ backup_unit }}.service"
     printf '{{ green }}✓ Backup completed{{ reset }}\n\n'
 
 # Display backup service status
@@ -30,5 +30,5 @@ backup-schedule:
 backup-logs lines="100":
     printf '\n{{ cyan }}{{ project_banner }} · BACKUP LOGS{{ reset }}\n'
     printf '%s\n' '{{ separator }}'
-    sudo journalctl -u "{{ backup_unit }}.service" -n "{{ lines }}" --no-pager
+    elevate=(); if [[ -z "${HOME_EDGE_INFRA_CLI:-}" && "$EUID" != 0 ]]; then elevate=(sudo); fi; "${elevate[@]}" journalctl -u "{{ backup_unit }}.service" -n {{ quote(lines) }} --no-pager
     printf '%s\n\n' '{{ separator }}'

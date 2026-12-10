@@ -1,6 +1,6 @@
 [project]
 name = "home-edge-infra"
-version = "0.1.6"
+version = "0.1.7"
 description = "Declarative infrastructure for personal edge servers"
 readme = "README.md"
 requires-python = ">=3.13,<3.14"

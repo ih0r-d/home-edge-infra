@@ -212,15 +212,15 @@ def main() -> int:
             return 0
 
         if host_config is not None:
-            path = physical_host_config(host_config)
             try:
+                path = physical_host_config(host_config)
                 if not trusted_host_config_exists(path):
                     print("absent")
                     return 0
                 validate_overrides(path, defaults)
             except PermissionError as error:
                 raise ValueError(
-                    f"{host_config}: the Ansible controller user must be able to traverse its parents and read it"
+                    f"{host_config}: inaccessible to the Ansible controller user (cannot traverse or read)"
                 ) from error
             print(path if args.resolve_host_config is not None else "present")
             return 0

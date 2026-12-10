@@ -47,11 +47,11 @@ The intended installation workflow:
 4. Execute a single installation command.
 5. Let Ansible automatically configure the infrastructure.
 
-Run installation on the Raspberry Pi over SSH using a published release.
+Run installation on the Raspberry Pi over SSH after publishing the target release.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-edge-infra/v0.1.6/install.sh \
-  | sudo bash -s -- --version 0.1.6 --config "$HOME/config.yaml"
+curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-edge-infra/v0.1.7/install.sh \
+  | sudo /bin/bash -p -s -- --version 0.1.7 --config "$HOME/config.yaml"
 ```
 
 The installer verifies the release and activates it after Ansible readiness checks. See the [installation guide](installation.md) and [migration procedure](recovery.md).
@@ -62,9 +62,9 @@ Ansible owns infrastructure provisioning.
 
 The installer prepares dependencies and invokes Ansible.
 
-Just orchestrates operations. The thin `hei` wrapper selects the active release, and native Just continues to discover local projects.
+Just orchestrates operations. The thin `hei` dispatcher selects the active release and exposes eight operator commands. Just orchestrates full and targeted Ansible reconciliation, and native Just continues to discover local projects.
 
-Applications remain independent from infrastructure provisioning.
+Applications remain independent of infrastructure provisioning.
 
 ## Storage Architecture
 
@@ -151,6 +151,10 @@ The [English roadmap](ROADMAP.md) and [Ukrainian roadmap](ROADMAP.uk.md) describ
 ## Release identity
 
 `scripts/project.sh` defines the product name, slug, command, owner and default hostname for installed shell tooling and release packaging. `VERSION` defines the release version. `scripts/release.py` checks the duplicate values required by the standalone downloader, launcher, package and Ansible defaults. Legacy paths and names are explicit compatibility values.
+
+## Release lifecycle
+
+The physical `current` symlink identifies the active release. Each release owns its Ansible reconciliation and operator commands. Rollback requires an explicitly verified source and target pair, a trusted installed target and compatible host configuration. v0.1.7 supports upgrading from v0.1.6 and the transitional path from v0.1.5 through v0.1.6. v0.1.7 has no eligible historical rollback target. See [recovery](recovery.md) for activation recovery and operating system and data recovery boundaries.
 
 ## Publishing the transition release
 

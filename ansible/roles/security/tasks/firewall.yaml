@@ -9,12 +9,48 @@
     direction: outgoing
     policy: "{{ security_firewall_default_outgoing }}"
 
-- name: Allow rate-limited SSH connections
+- name: Identify the enabled UFW address families for SSH
+  ansible.builtin.command:
+    argv:
+      - /usr/sbin/ufw
+      - --dry-run
+      - limit
+      - "{{ security_ssh_port }}/tcp"
+  register: security_ufw_ssh_preview
+  changed_when: false
+  check_mode: false
+
+- name: Inspect the stored SSH rules for each enabled family
+  ansible.builtin.slurp:
+    src: "{{ '/etc/ufw/user6.rules' if item == '::/0' else '/etc/ufw/user.rules' }}"
+  loop: "{{ security_ufw_ssh_preview.stdout | regex_findall(security_ufw_ssh_pattern) | unique }}"
+  vars:
+    security_ufw_ssh_pattern: >-
+      (?m)^### tuple ### limit tcp {{ security_ssh_port }} (0\.0\.0\.0/0|::/0) any \1 in(?: comment=[0-9a-f]+)?$
+  register: security_ufw_ssh_rules
+
+- name: Require an identifiable IPv4 SSH rule before enabling UFW
+  ansible.builtin.assert:
+    that: "'0.0.0.0/0' in security_ufw_ssh_rules.results | map(attribute='item')"
+    fail_msg: UFW could not identify the SSH LIMIT rule.
+    quiet: true
+
+- name: Allow rate-limited SSH connections where a matching rule is missing
   community.general.ufw:
     rule: limit
     port: "{{ security_ssh_port | string }}"
     proto: tcp
+    from_ip: "{{ item.item }}"
+    to_ip: "{{ item.item }}"
     comment: "{{ infra_managed_product_name }} SSH"
+  loop: "{{ security_ufw_ssh_rules.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  vars:
+    security_ufw_ssh_tuple: "limit tcp {{ security_ssh_port }} {{ item.item }} any {{ item.item }} in"
+  when: >-
+    item.content | b64decode is not search('(?m)^### tuple ### ' +
+    (security_ufw_ssh_tuple | regex_escape) + '(?: comment=[0-9a-f]+)?$')
 
 - name: Configure firewall logging
   community.general.ufw:
@@ -41,9 +77,6 @@
   when:
     - (ansible_facts.get(item.0, {}).get('type', '')) == 'ether'
     - item.0 is not match('^(lo|docker|br|veth|tailscale)')
-
-- name: Import service firewall reconciliation
-  ansible.builtin.import_tasks: firewall-services.yaml
 
 - name: Enable host firewall
   community.general.ufw:

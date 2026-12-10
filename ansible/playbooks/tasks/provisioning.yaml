@@ -1,53 +1,170 @@
 ---
-- name: Provision base system
-  ansible.builtin.import_role:
-    name: base
+- name: Reconcile base system
   tags:
     - base
+  block:
+    - name: Begin base system reconciliation
+      ansible.builtin.debug:
+        msg: Reconciling base system
+      tags:
+        - hei-stage-base
 
-- name: Provision persistent storage
-  ansible.builtin.import_role:
-    name: storage
+    - name: Provision base system
+      ansible.builtin.import_role:
+        name: base
+
+- name: Reconcile persistent storage
   tags:
     - storage
+  block:
+    - name: Begin persistent storage reconciliation
+      ansible.builtin.debug:
+        msg: Reconciling persistent storage
+      tags:
+        - hei-stage-storage
 
-- name: Provision host security
-  ansible.builtin.import_role:
-    name: security
-  when: security_enabled | bool
+    - name: Provision persistent storage
+      ansible.builtin.import_role:
+        name: storage
+
+- name: Reconcile host security
   tags:
     - security
+  block:
+    - name: Begin host security reconciliation
+      ansible.builtin.debug:
+        msg: Reconciling host security
+      tags:
+        - hei-stage-security
+      when: security_enabled | bool
 
-- name: Provision Docker Engine
-  ansible.builtin.import_role:
-    name: docker
+    - name: Provision host security
+      ansible.builtin.import_role:
+        name: security
+      when: security_enabled | bool
+
+    - name: Apply pending SSH configuration
+      ansible.builtin.meta: flush_handlers
+      when: security_enabled | bool
+
+    - name: Verify that SSH remains active
+      ansible.builtin.command:
+        argv:
+          - systemctl
+          - is-active
+          - ssh.service
+      changed_when: false
+      when: security_enabled | bool and not ansible_check_mode
+
+- name: Reconcile Docker Engine
   tags:
     - docker
+  block:
+    - name: Begin Docker Engine reconciliation
+      ansible.builtin.debug:
+        msg: Reconciling Docker Engine
+      tags:
+        - hei-stage-docker
 
-- name: Provision Tailscale
-  ansible.builtin.import_role:
-    name: tailscale
-  when: tailscale_enabled | bool
+    - name: Provision Docker Engine
+      ansible.builtin.import_role:
+        name: docker
+
+- name: Reconcile Tailscale
   tags:
     - tailscale
+  block:
+    - name: Begin Tailscale reconciliation
+      ansible.builtin.debug:
+        msg: Reconciling Tailscale
+      tags:
+        - hei-stage-tailscale
+      when: tailscale_enabled | bool
 
-- name: Provision Samba
-  ansible.builtin.import_role:
-    name: samba
-  when: samba_enabled | bool
+    - name: Provision Tailscale
+      ansible.builtin.import_role:
+        name: tailscale
+      when: tailscale_enabled | bool
+
+- name: Reconcile Samba
   tags:
     - samba
+  block:
+    - name: Begin Samba reconciliation
+      ansible.builtin.debug:
+        msg: Reconciling Samba
+      tags:
+        - hei-stage-samba
+      when: samba_enabled | bool
 
-- name: Provision Cockpit
-  ansible.builtin.import_role:
-    name: cockpit
-  when: cockpit_enabled | bool
+    - name: Provision Samba
+      ansible.builtin.import_role:
+        name: samba
+      when: samba_enabled | bool
+
+- name: Reconcile Cockpit
   tags:
     - cockpit
+  block:
+    - name: Begin Cockpit reconciliation
+      ansible.builtin.debug:
+        msg: Reconciling Cockpit
+      tags:
+        - hei-stage-cockpit
+      when: cockpit_enabled | bool
 
-- name: Provision Restic backup
-  ansible.builtin.import_role:
-    name: backup
-  when: backup_enabled | bool
+    - name: Provision Cockpit
+      ansible.builtin.import_role:
+        name: cockpit
+      when: cockpit_enabled | bool
+
+- name: Reconcile Restic backup
   tags:
     - backup
+  block:
+    - name: Begin Restic backup reconciliation
+      ansible.builtin.debug:
+        msg: Reconciling Restic backup
+      tags:
+        - hei-stage-backup
+      when: backup_enabled | bool
+
+    - name: Provision Restic backup
+      ansible.builtin.import_role:
+        name: backup
+      when: backup_enabled | bool
+
+- name: Reconcile service firewall exposure after service readiness
+  tags:
+    - security
+    - tailscale
+    - samba
+    - cockpit
+  block:
+    - name: Begin service firewall reconciliation
+      ansible.builtin.debug:
+        msg: Checking managed service rules
+      when: security_enabled | bool and security_firewall_enabled | bool
+      tags:
+        - hei-stage-firewall
+
+    - name: Apply verified changes to service firewall rules
+      ansible.builtin.import_role:
+        name: security
+        tasks_from: firewall-services
+
+- name: Verify the targeted Docker runtime
+  tags:
+    - docker
+  when: not (ansible_run_tags | intersect(['all', 'tagged']))
+  block:
+    - name: Begin targeted runtime verification
+      ansible.builtin.debug:
+        msg: Verifying Docker and containerd readiness
+      tags:
+        - hei-stage-readiness
+
+    - name: Verify live Docker and containerd storage
+      ansible.builtin.import_tasks: deployment-preflight.yaml
+      vars:
+        hei_docker_readiness_only: true

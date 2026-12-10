@@ -7,6 +7,7 @@
   register: base_installed_just
   tags:
     - hei-activate
+    - hei-cli-activate
 
 - name: Verify the installed Just command has a trusted owner and type
   ansible.builtin.assert:
@@ -19,42 +20,19 @@
     fail_msg: The installer must provide a trusted native Just executable.
   tags:
     - hei-activate
+    - hei-cli-activate
 
-- name: Inspect the HEI installation path
-  ansible.builtin.stat:
-    path: /usr/local/bin/hei
-    follow: false
-    get_checksum: false
-  register: base_hei_command
-
-- name: Validate ownership of an existing HEI command
-  ansible.builtin.assert:
-    that:
-      - base_hei_command.stat.isreg | default(false)
-      - base_hei_command.stat.uid | default(-1) == 0
-      - not (base_hei_command.stat.wgrp | default(true))
-      - not (base_hei_command.stat.woth | default(true))
-    fail_msg: The existing HEI path is not a trusted regular file.
-  when: base_hei_command.stat.exists
-
-- name: Verify an existing HEI command is managed by this project
+- name: Verify launcher and completion destinations before installation
   ansible.builtin.command:
     argv:
-      - grep
-      - -Fxq
-      - '# Managed by Home Edge Infra'
-      - /usr/local/bin/hei
+      - "{{ ansible_playbook_python }}"
+      - "{{ playbook_dir }}/../../scripts/hei-activation.py"
+      - check
   changed_when: false
   check_mode: false
-  when: base_hei_command.stat.exists
-
-- name: Install the HEI command
-  ansible.builtin.copy:
-    src: "{{ playbook_dir }}/../../scripts/hei.sh"
-    dest: /usr/local/bin/hei
-    owner: root
-    group: root
-    mode: "0755"
+  when: lookup('ansible.builtin.env', 'HOME_EDGE_INFRA_DEFER_LAUNCHER') != '1'
+  tags:
+    - hei-cli-activate
 
 - name: Restore native Just after successful readiness verification
   when:
@@ -105,6 +83,53 @@
         src: /usr/local/libexec/home-pi-infra/just-native
         dest: /usr/local/bin/just
         remote_src: true
+        owner: root
+        group: root
+        mode: "0755"
+
+- name: Install the HEI interface
+  tags:
+    - hei-cli-activate
+  when: lookup('ansible.builtin.env', 'HOME_EDGE_INFRA_DEFER_LAUNCHER') != '1'
+  vars:
+    base_hei_completions:
+      /usr/share/bash-completion/completions/hei: hei.bash
+      /usr/local/share/zsh/site-functions/_hei: _hei
+  block:
+    - name: Inspect completion installation directories
+      ansible.builtin.stat:
+        path: "{{ item | dirname }}"
+        follow: false
+      loop: "{{ base_hei_completions.keys() | list }}"
+      register: base_completion_directories
+
+    - name: Create missing completion installation directories
+      ansible.builtin.file:
+        path: "{{ item.item | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop: "{{ base_completion_directories.results }}"
+      loop_control:
+        label: "{{ item.item | dirname }}"
+      when: not item.stat.exists
+
+    - name: Install HEI shell completion definitions
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../scripts/{{ item.value }}"
+        dest: "{{ item.key }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop: "{{ base_hei_completions | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}"
+
+    - name: Install the HEI command
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../scripts/hei.sh"
+        dest: /usr/local/bin/hei
         owner: root
         group: root
         mode: "0755"

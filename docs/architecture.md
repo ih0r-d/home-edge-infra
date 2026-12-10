@@ -36,9 +36,55 @@ Bootstrap prepares the eight top-level directories with `root:root` and mode `07
 
 ## Configuration and entry points
 
-The platform defaults in `config/defaults/` are grouped by system, infrastructure, storage, Docker, security, Tailscale, Samba, Cockpit and backup. Use [config/config.example.yaml](../config/config.example.yaml) to prepare the host overrides and set the UUID of the already formatted SSD. Samba and Cockpit are opt-in through `samba_enabled` and `cockpit_enabled`. Restic and its timer retain their existing enable flags. Tailscale enrollment can use an optional protected key file or the existing manual `hei tailscale-login` command. Avahi advertises the configured host name over mDNS as `<hostname>.local`. UFW permits incoming UDP 5353 only to the IPv4 and IPv6 mDNS multicast destinations on every Ethernet and Wi-Fi interface, independent of default-route priority; loopback, Docker and Tailscale interfaces are excluded.
+The platform defaults in `config/defaults/` are grouped by system, infrastructure, storage, Docker, security, Tailscale, Samba, Cockpit and backup. Use [config/config.example.yaml](../config/config.example.yaml) to prepare the host overrides and set the UUID of the already formatted SSD. Samba and Cockpit are opt-in through `samba_enabled` and `cockpit_enabled`. Restic and its timer retain their existing enable flags. Tailscale enrollment can use an optional protected key file or the existing manual `sudo hei login tailscale` command. Avahi advertises the configured host name over mDNS as `<hostname>.local`. UFW permits incoming UDP 5353 only to the IPv4 and IPv6 mDNS multicast destinations on every Ethernet and Wi-Fi interface, independent of default-route priority; loopback, Docker and Tailscale interfaces are excluded.
 
-`hei bootstrap` provisions Ubuntu, the SSD and enabled infrastructure components. `hei deploy` runs a read-only readiness check for the mounted SSD, all eight physical directories and their filesystem UUIDs, the active runtime units, and the paths used by Docker and containerd. It checks the Compose plugin with `docker compose version`. Use `hei version`, `hei update VERSION`, `hei rollback VERSION` and `hei doctor` for release lifecycle and read-only diagnostics. See [installation](installation.md) and [recovery](recovery.md).
+
+```mermaid
+flowchart LR
+    Operator[Operator] --> HEI[Public HEI dispatcher]
+    Developer[Developer or CI] --> Native[Native Just]
+    HEI --> Just[Internal Just operations]
+    Just --> Full[Ansible full reconciliation]
+    Just --> Target[Ansible component reconciliation]
+    Native --> Dev[Validation and release tooling]
+    Full --> Host[Managed Linux host]
+    Target --> Host
+    Full --> Events[Ansible callback events]
+    Target --> Events
+    Events --> Runner[Stage runner and terminal presentation]
+    Runner --> Logs[Protected operation logs]
+```
+
+### Targeted apply dependencies
+
+Every invocation validates Ubuntu 24.04 ARM64 and the complete `/etc/home-edge-infra/config.yaml`.
+`sudo hei apply all` runs the full bootstrap and final SSD and runtime verification. Targeted apply selects a
+single component using native Ansible role tags. Missing prerequisites stop the operation.
+
+| Component | Prerequisites, reconciliation and readiness |
+| --- | --- |
+| Docker | Physical paths on the configured SSD UUID, packages and official repository, authorized users. Handlers run before checking Docker, Compose, containerd and the live data paths. |
+| Cockpit | Packages and a valid port. Verify handlers, the active socket and local HTTPS `/ping`. |
+| Tailscale | Package and repository, start and verify `tailscaled`. Enrollment is separate. Dependent firewall changes are scoped to `tailscale0`. |
+| Samba | Mounted SSD with the configured UUID and an existing physical share directory. Check `smbd` and `testparm` after packages, permissions and handlers. |
+| Backup | SSD, Restic and repository settings. An enabled timer requires a protected password file. Verify timer state after handlers. |
+| Security | OpenSSH, UFW and automatic updates. Retain SSH configuration validation, the handler, and the service check. |
+
+Targeted Cockpit, Samba and Tailscale verify an active UFW before making changes when the configuration calls for
+a managed firewall. If UFW is unavailable, apply `sudo hei apply security` and retry. Service rules reconcile after
+readiness. Removals require exact SEC-03 rule tuples owned by the Home Pi Infra or Home Edge Infra marker.
+New rules use the Home Edge Infra marker. Administrator-owned rules are preserved. Disabled roles skip service
+provisioning and remove verified managed exposure according to policy. Existing services, packages, data and
+credentials are preserved. A `SKIP` line describes configuration.
+Required additions must succeed and be verified in UFW before obsolete managed rules are removed. A failed
+addition stops the operation and retains the previous rules. A retry reconciles any additions already made.
+
+The legacy `sudo hei deploy` runs the full read-only readiness check. See
+[installation](installation.md) and [recovery](recovery.md).
+
+### Release lifecycle
+
+The physical `current` symlink selects the release. An explicitly selected target reconciles infrastructure with its own Ansible tasks. A verified upgrade or rollback checks readiness before installing the operator interface and replacing `current`. One private activation record recovers the launcher, completion and Just if activation is interrupted. Rollback eligibility is separate from upgrade support. [Recovery](recovery.md) describes the supported transitions and the boundary between activation recovery and host restoration.
 
 ### Security defaults
 

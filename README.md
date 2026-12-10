@@ -23,10 +23,10 @@ scp "$HOME/config.yaml" operator@192.168.50.20:~/config.yaml
 ssh operator@192.168.50.20
 
 # In the SSH session on the Raspberry Pi.
-curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-edge-infra/v0.1.6/install.sh \
-  | sudo bash -s -- --version 0.1.6 --config "$HOME/config.yaml"
+curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-edge-infra/v0.1.7/install.sh \
+  | sudo /bin/bash -p -s -- --version 0.1.7 --config "$HOME/config.yaml"
 
-hei version
+hei --version
 sudo hei doctor
 ```
 
@@ -36,30 +36,22 @@ The installer verifies the release checksum and SSD configuration, provisions th
 
 Run `hei` from any directory. It selects the active infrastructure release. Ordinary `just` continues to discover local project Justfiles.
 
-| Command | Purpose |
+Run `hei --help` for the eight operator commands or `hei apply --help` for component help.
+
+| Operation | Command |
 | --- | --- |
-| `hei --list` | List operations |
-| `hei version` | Show source and installed versions |
-| `sudo hei doctor` | Diagnose the system without repairs |
-| `sudo hei bootstrap` | Reconcile infrastructure |
-| `sudo hei deploy` | Verify platform readiness |
-| `sudo hei update 0.1.6` | Install and activate a published release |
-| `sudo hei rollback 0.1.5` | Reconcile and activate a previously installed release |
-| `sudo hei tailscale-login` | Enroll the host interactively |
+| Full reconciliation | `sudo hei apply all` |
+| Reconcile Cockpit only | `sudo hei apply cockpit` |
+| Read-only diagnostics | `sudo hei doctor` |
+| Status and logs | `hei status cockpit --details`, `hei logs cockpit --lines 100` |
+| Update and rollback | `sudo hei update 0.1.7`, `sudo hei rollback VERSION` (verified targets only) |
+| Integration login and backups | `sudo hei login tailscale`, `sudo hei backup run` |
 
-On a Home Pi Infra v0.1.5 host, start the migration with `sudo just update 0.1.6`. After migration use `hei`. The older installer handles the first download and displays its original progress. See [migration and recovery](docs/recovery.md) before updating or rolling back.
+Use published versions for installation and update. On a Home Pi Infra v0.1.5 host, start with `sudo just update 0.1.6`.
+v0.1.7 accepts v0.1.6 as an upgrade source. No earlier release is an eligible rollback target from v0.1.7. See [migration and recovery](docs/recovery.md) for the lifecycle instructions.
 
-Default output shows stages, changes and warnings. To see native Ansible output, run `sudo hei bootstrap verbose=true`. Detailed logs are protected under `/var/log/home-edge-infra/` and retained for 30 days. The interactive Tailscale authentication URL is shown in the session.
-
-The final lines of a real Ansible deploy through the installed launcher in an isolated test, with the temporary log path shortened:
-
-```text
-Changed: 0 | Warnings: 2 | Failed: 0
-[OK] Platform readiness verified
-Log: <fixture log>
-```
-
-The test deliberately emits two warnings. Normal readiness checks report their own counts.
+Interactive output shows current Ansible activity, stage progress and elapsed time. Use `--verbose` for native
+diagnostics. Logs are protected under `/var/log/home-edge-infra/` and retained for 30 days.
 
 ## Architecture
 
@@ -83,7 +75,10 @@ flowchart LR
 
 ## Hardware verification
 
-On physical Raspberry Pi 5 hardware, v0.1.3 installation, updates to v0.1.4 and v0.1.5, doctor, SSD and runtime roots, and v0.1.5 bootstrap and deploy with zero changes were verified. The mDNS deprecation warning was resolved. Fresh v0.1.5 installation, v0.1.6 migration, Docker access without sudo, rollback, reboot and operation without the SSD remain pending physical acceptance.
+The operator verified the v0.1.5 to v0.1.6 migration on Raspberry Pi 5 with Ubuntu Server 24.04 ARM64,
+including SSD-backed Docker and containerd, an independent ARM64 Nginx workload, and private access through
+manually configured Tailscale Serve. See the [hardware checklist](docs/acceptance.md) for pending checks
+and the separate v0.1.7 acceptance record.
 
 ## Documentation
 

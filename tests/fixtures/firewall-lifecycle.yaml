@@ -1,0 +1,26 @@
+---
+- name: Exercise the release firewall boundary
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: /usr/bin/python3
+    infra_managed_product_name: Home Edge Infra
+    security_enabled: true
+    security_firewall_enabled: true
+    security_ssh_port: 22
+    security_firewall_default_incoming: deny
+    security_firewall_default_outgoing: allow
+    security_firewall_logging: "off"
+    ansible_facts:
+      interfaces: []
+    cockpit_port: 9180
+    cockpit_allowed_networks:
+      - 203.0.113.0/24
+      - "2001:db8:8::/64"
+    samba_allowed_networks:
+      - 203.0.113.0/24
+      - "2001:db8:8::/64"
+  tasks:
+    - name: Run actual release service firewall tasks
+      ansible.builtin.import_tasks: firewall-services.yaml
