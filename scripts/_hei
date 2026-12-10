@@ -1,0 +1,7 @@
+#compdef hei
+# Managed by Home Edge Infra
+local -a candidates context
+[[ -r /opt/home-edge-infra/current/scripts/hei-cli.sh ]] || return 0
+context=("${(@)words[2,CURRENT-1]}")
+candidates=("${(@f)$(command /usr/local/bin/hei __complete "$PREFIX" "${context[@]}")}")
+compadd -a candidates

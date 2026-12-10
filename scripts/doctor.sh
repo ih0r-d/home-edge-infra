@@ -8,6 +8,11 @@ source "${BASH_SOURCE[0]%/*}/project.sh"
 
 failures=0
 
+if [[ "$EUID" != 0 ]]; then
+    printf '[ERROR] Complete diagnostics require root privileges. Run sudo hei doctor.\n' >&2
+    exit 1
+fi
+
 pass() {
     if [[ "$verbose" == true ]]; then printf '[OK] %s\n' "$1"; fi
     printf 'PASS %s\n' "$1" >>"${HOME_EDGE_INFRA_LOG_PATH:?Run doctor using the Just recipe}"
@@ -91,27 +96,30 @@ fi
 
 if (( failures == before )); then printf '[OK] System and dependencies\n'; fi
 
-if [[ -n "$release_root" && -e "$PROJECT_CONFIG_PATH" && -r "$PROJECT_CONFIG_PATH" \
-    && -f "$PROJECT_CONFIG_PATH" && ! -L "$PROJECT_CONFIG_PATH" ]]; then
-    if [[ -n "$project_python" ]] \
-        && config_result=$("$project_python" "$release_root/scripts/validate-config.py" \
-            --host-config "$PROJECT_CONFIG_PATH" 2>/dev/null) \
-        && [[ "$config_result" == present ]]; then
-        printf '[OK] Configuration\n'
-        config_valid=true
+if [[ -n "$project_python" ]]; then
+    if config_result=$("$project_python" "$release_root/scripts/validate-config.py" \
+        --resolve-host-config "$PROJECT_CONFIG_PATH"); then
+        if [[ "$config_result" == absent ]]; then
+            fail "host configuration is missing"
+        elif [[ "$config_result" != /* ]]; then
+            fail "host configuration validator returned an invalid path"
+        else
+            printf '[OK] Configuration\n'
+            config_valid=true
+        fi
     else
         fail "host configuration validation failed"
     fi
 else
-    fail "host configuration is missing or unsafe"
+    fail "host configuration could not be checked without the installed Python environment"
 fi
 
 if [[ "$config_valid" == true && -n "$release_root" \
-    && -x "$release_root/.venv/bin/ansible-playbook" && -x "$(command -v uv 2>/dev/null || true)" ]]; then
+    && -x "$release_root/.venv/bin/ansible-playbook" ]]; then
     if (
         cd -- "$release_root/ansible" &&
             ANSIBLE_COLLECTIONS_PATH="$release_root/ansible/collections" \
-                uv run --no-sync --project "$release_root" --locked ansible-playbook playbooks/deploy.yaml
+                "$release_root/.venv/bin/ansible-playbook" playbooks/deploy.yaml
     ); then
         printf '[OK] SSD and container runtime\n'
     else
@@ -123,7 +131,7 @@ fi
 
 before=$failures
 if [[ "$config_valid" == true && -n "$project_python" ]]; then
-    if enabled_services=$("$project_python" - "$release_root/config/defaults" "$PROJECT_CONFIG_PATH" <<'PY'
+    if enabled_services=$("$project_python" - "$release_root/config/defaults" "$config_result" <<'PY'
 import sys
 from pathlib import Path
 
@@ -138,7 +146,14 @@ for key in ("tailscale_enabled", "samba_enabled", "cockpit_enabled", "backup_ena
 PY
     ); then
         while IFS='=' read -r service enabled; do
-            [[ "$enabled" == true ]] || continue
+            if [[ "$enabled" != true ]]; then
+                printf '[SKIP] %s disabled in configuration\n' "${service%_enabled}"
+                continue
+            fi
+            if [[ "$service" == backup_timer_enabled ]] && ! grep -qx 'backup_enabled=true' <<< "$enabled_services"; then
+                printf '[SKIP] backup_timer inapplicable while backup is disabled\n'
+                continue
+            fi
             case "$service" in
                 tailscale_enabled) unit="tailscaled.service" ;;
                 samba_enabled) unit="smbd.service" ;;

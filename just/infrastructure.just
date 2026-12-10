@@ -2,14 +2,14 @@
 # Provision the host
 [group('infrastructure')]
 bootstrap verbose="false":
-    become_prompt=(); [[ "$(id -u)" == 0 ]] || become_prompt=(--ask-become-pass); \
-    "{{ runner }}" bootstrap {{ quote(verbose) }} "{{ ansible_dir }}" --plan Bootstrap --run Bootstrap -- uv run --no-sync --locked ansible-playbook playbooks/bootstrap.yaml "${become_prompt[@]}"
+    become_prompt=(); if [[ -z "${HOME_EDGE_INFRA_CLI:-}" && "$EUID" != 0 ]]; then become_prompt=(--ask-become-pass); fi; \
+    "{{ runner }}" bootstrap {{ quote(verbose) }} "{{ ansible_dir }}" --plan Bootstrap --run Bootstrap -- uv run --no-sync --locked ansible-playbook playbooks/bootstrap.yaml ${become_prompt[@]+"${become_prompt[@]}"}
 
 # Verify platform readiness after bootstrap
 [group('infrastructure')]
 deploy verbose="false":
-    become_prompt=(); [[ "$(id -u)" == 0 ]] || become_prompt=(--ask-become-pass); \
-    "{{ runner }}" deploy {{ quote(verbose) }} "{{ ansible_dir }}" --plan Readiness --run Readiness -- uv run --no-sync --locked ansible-playbook playbooks/deploy.yaml "${become_prompt[@]}"
+    become_prompt=(); if [[ -z "${HOME_EDGE_INFRA_CLI:-}" && "$EUID" != 0 ]]; then become_prompt=(--ask-become-pass); fi; \
+    "{{ runner }}" deploy {{ quote(verbose) }} "{{ ansible_dir }}" --plan Readiness --run Readiness -- uv run --no-sync --locked ansible-playbook playbooks/deploy.yaml ${become_prompt[@]+"${become_prompt[@]}"}
 
 # Install and provision a specific infrastructure release
 [group('infrastructure')]
@@ -48,3 +48,23 @@ version:
 doctor verbose="false":
     "{{ runner }}" doctor {{ quote(verbose) }} "{{ justfile_directory() }}" --plan Diagnostics --run Diagnostics -- \
       bash "{{ justfile_directory() }}/scripts/doctor.sh" "{{ justfile_directory() }}" {{ quote(verbose) }}
+
+# Apply a fixed component from the installed operator interface.
+[private]
+apply-component component verbose="false":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    component={{ quote(component) }}
+    verbose={{ quote(verbose) }}
+    export UV_NO_PYTHON_DOWNLOADS=1
+    provision=(uv run --no-sync --locked ansible-playbook playbooks/bootstrap.yaml)
+    readiness=(uv run --no-sync --locked ansible-playbook playbooks/deploy.yaml)
+    case "$component" in
+        all)
+            exec "{{ runner }}" apply-all "$verbose" "{{ ansible_dir }}" --plan Bootstrap,Readiness --lifecycle \
+                --run Bootstrap -- "${provision[@]}" --run Readiness -- "${readiness[@]}" ;;
+        docker|cockpit|tailscale|samba|backup|security)
+            exec "{{ runner }}" "apply-$component" "$verbose" "{{ ansible_dir }}" --plan Bootstrap --lifecycle \
+                --run Bootstrap -- "${provision[@]}" --tags "$component" ;;
+        *) printf '[ERROR] Unsupported component.\n' >&2; exit 2 ;;
+    esac

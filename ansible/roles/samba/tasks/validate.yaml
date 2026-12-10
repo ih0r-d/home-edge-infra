@@ -46,3 +46,19 @@
       - samba_storage_directory.stat.isdir | default(false)
       - not (samba_storage_directory.stat.islnk | default(false))
     fail_msg: Samba storage must be an existing physical directory.
+
+- name: Confirm the targeted Samba share is on the configured SSD
+  ansible.builtin.command:
+    argv:
+      - findmnt
+      - --noheadings
+      - --output
+      - UUID
+      - --target
+      - "{{ samba_share_path }}"
+    expand_argument_vars: false
+  register: samba_share_filesystem
+  changed_when: false
+  failed_when: samba_share_filesystem.rc != 0 or samba_share_filesystem.stdout | trim != storage_device_uuid
+  check_mode: false
+  when: not (ansible_run_tags | intersect(['all', 'tagged']))

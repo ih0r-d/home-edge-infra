@@ -23,9 +23,55 @@ Bootstrap готує вісім каталогів верхнього рівня
 
 ## Конфігурація й точки входу
 
-Типові параметри в `config/defaults/` згруповані за системою, інфраструктурою, сховищем, Docker, безпекою, Tailscale, Samba, Cockpit і резервними копіями. Використайте [config/config.example.yaml](../config/config.example.yaml), щоб підготувати перевизначення та вказати UUID вже відформатованого SSD. Samba й Cockpit вмикаються явно через `samba_enabled` та `cockpit_enabled`. Restic і його таймер зберегли наявні прапорці. Tailscale можна зареєструвати через необов’язковий захищений файл із ключем або наявною командою `hei tailscale-login`. Avahi оголошує налаштоване ім’я вузла через mDNS як `<hostname>.local`. UFW дозволяє вхідний UDP 5353 лише до IPv4- і IPv6-адрес mDNS multicast на всіх Ethernet- і Wi-Fi-інтерфейсах незалежно від пріоритету default route; loopback, Docker і Tailscale виключені.
+Типові параметри в `config/defaults/` згруповані за системою, інфраструктурою, сховищем, Docker, безпекою, Tailscale, Samba, Cockpit і резервними копіями. Використайте [config/config.example.yaml](../config/config.example.yaml), щоб підготувати перевизначення та вказати UUID вже відформатованого SSD. Samba й Cockpit вмикаються явно через `samba_enabled` та `cockpit_enabled`. Restic і його таймер зберегли наявні прапорці. Tailscale можна зареєструвати через необов’язковий захищений файл із ключем або наявною командою `sudo hei login tailscale`. Avahi оголошує налаштоване ім’я вузла через mDNS як `<hostname>.local`. UFW дозволяє вхідний UDP 5353 лише до IPv4- і IPv6-адрес mDNS multicast на всіх Ethernet- і Wi-Fi-інтерфейсах незалежно від пріоритету default route; loopback, Docker і Tailscale виключені.
 
-`hei bootstrap` готує Ubuntu, SSD і ввімкнені компоненти інфраструктури. `hei deploy` перевіряє готовність платформи в режимі читання. Команда перевіряє змонтований SSD, усі вісім фізичних каталогів і UUID їхніх файлових систем, активні служби виконання контейнерів та шляхи даних Docker і containerd. Наявність плагіна Compose перевіряється через `docker compose version`. Для життєвого циклу релізів і read-only діагностики використовуйте `hei version`, `hei update VERSION`, `hei rollback VERSION` і `hei doctor`. Див. [встановлення](installation.uk.md) та [відновлення](recovery.uk.md).
+
+```mermaid
+flowchart LR
+    Operator[Operator] --> HEI[Public HEI dispatcher]
+    Developer[Developer or CI] --> Native[Native Just]
+    HEI --> Just[Internal Just operations]
+    Just --> Full[Ansible full reconciliation]
+    Just --> Target[Ansible component reconciliation]
+    Native --> Dev[Validation and release tooling]
+    Full --> Host[Managed Linux host]
+    Target --> Host
+    Full --> Events[Ansible callback events]
+    Target --> Events
+    Events --> Runner[Stage runner and terminal presentation]
+    Runner --> Logs[Protected operation logs]
+```
+
+### Залежності цільового застосування
+
+Кожен запуск перевіряє Ubuntu 24.04 ARM64 і повну конфігурацію `/etc/home-edge-infra/config.yaml`.
+`sudo hei apply all` виконує повний bootstrap і завершальну перевірку SSD та рушіїв. Цільове застосування
+використовує чинні ролі Ansible з фіксованим вибором однієї ролі. Відсутні передумови завершують операцію.
+
+| Компонент | Передумови, застосування й готовність |
+| --- | --- |
+| Docker | Фізичні каталоги на SSD з налаштованим UUID, пакети й офіційний репозиторій, дозволені користувачі. Після handlers перевіряються Docker, Compose, containerd і живі шляхи даних. |
+| Cockpit | Пакети й коректний порт. Перевіряються handler, активний сокет і локальний HTTPS `/ping`. |
+| Tailscale | Пакет і репозиторій, запуск та перевірка `tailscaled`. Реєстрація окрема. Зміни спільних правил обмежені інтерфейсом `tailscale0`. |
+| Samba | Змонтований SSD із правильним UUID і готовий фізичний каталог спільного доступу. Після пакунків, прав і handlers перевіряються `smbd` та `testparm`. |
+| Backup | SSD, Restic і параметри сховища. Для активного таймера потрібен захищений пароль. Перевіряється стан таймера після застосування handlers. |
+| Security | OpenSSH, UFW та автоматичні оновлення. Зберігаються перевірка конфігурації SSH, handler і перевірка активної служби. |
+
+Цільові операції Cockpit, Samba і Tailscale перевіряють активний UFW до змін, коли конфігурація вимагає
+керованого firewall. Якщо UFW недоступний, застосуйте `sudo hei apply security` і повторіть операцію.
+Правила сервісів звіряються після їхньої готовності. Видаляються лише однозначно ідентифіковані кортежі
+SEC-03 з маркером Home Pi Infra або Home Edge Infra. Нові правила використовують маркер Home Edge Infra.
+Ручні правила зберігаються. Вимкнену роль пропускають, а керовані правила доступу прибирають за чинною
+політикою. Наявні служби, пакети, дані та облікові дані зберігаються. Рядок `SKIP` відображає стан конфігурації.
+Перед видаленням застарілих правил обов’язкові нові правила мають бути додані й перевірені в UFW.
+Помилка додавання зупиняє операцію та зберігає попередні правила. Повторний запуск враховує вже додані правила.
+
+Сумісний `sudo hei deploy` виконує повну перевірку готовності без застосування змін. Див.
+[встановлення](installation.uk.md) та [відновлення](recovery.uk.md).
+
+### Життєвий цикл релізу
+
+Фізичне посилання `current` визначає активний реліз. Вибрана ціль застосовує інфраструктуру власними задачами Ansible. Під час перевіреного оновлення чи відкату перевірка готовності передує встановленню інтерфейсу й заміні `current`. Один захищений запис активації відновлює launcher, автодоповнення та Just після переривання. Сумісність для відкату перевіряється окремо від підтримки оновлення. Див. [відновлення](recovery.uk.md).
 
 ### Типові параметри безпеки
 

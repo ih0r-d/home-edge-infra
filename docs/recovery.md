@@ -5,13 +5,14 @@
 ## Inspect the active system
 
 ```bash
-hei version
+hei --version
 sudo hei doctor
-sudo hei bootstrap
-sudo hei deploy
+sudo hei apply all
 ```
 
-Doctor and deploy check readiness without repairing the host. Bootstrap reconciles infrastructure, so repeated runs under stable conditions should report zero changes. Add `verbose=true` for native command output. Inspect the displayed protected log for details.
+Doctor and the legacy deploy command verify readiness. Apply all reconciles the configuration and runs full
+readiness checks. Use `apply COMPONENT` for a component change. Add `--verbose` for native output and inspect
+the indicated protected log after a failure.
 
 ## Migrate from Home Pi Infra v0.1.5
 
@@ -28,16 +29,46 @@ The old installer downloads the transition archive under its original name and s
 
 If provisioning fails, inspect the failed stage and log. Changes may already have been applied even when the active release stays the same. Retry from the legacy entry point while its launcher is active. If native Just has already been restored, run `sudo hei update 0.1.6`. If the canonical path has unrelated contents, inspect the conflict and preserve those files before retrying. No manual copying or moving of the host configuration is required.
 
-## Update and roll back
+## Update and rollback
+
+Run `sudo hei update 0.1.7` after publication. The v0.1.6 installer starts the first upgrade and hands off to the verified v0.1.7 runner. For v0.1.5, use the migration through v0.1.6 above.
+
+`sudo hei rollback VERSION` requires an explicitly verified source and target pair, a trusted installed target and compatible host configuration. v0.1.7 has no eligible historical rollback target. Canonical v0.1.6 has a UFW ownership and reconciliation defect. v0.1.5 uses the earlier configuration, UFW ownership and global Just launcher. Both releases remain on the supported upgrade path described above.
+
+An ineligible target is rejected under the lifecycle lock before applying changes. The active pointer, operator interface, firewall, configuration and persistent data retain their previous state. Install and update reject downgrades. When a compatible rollback target exists, it runs its own reconciliation and readiness checks before activation.
+
+### Recover the operator interface
+
+The installer records the original release pointer, launcher, Bash and Zsh completion files and Just executables
+under `/opt/home-edge-infra/.hei-activation`. For a migrated installation the record follows the physical
+installation root, `/opt/home-pi-infra/.hei-activation`. The root-owned private record distinguishes existing
+and absent files and preserves contents, mode, UID and GID. Historical Just replacement runs after readiness.
+
+Activation commits when the prepared link atomically replaces the physical `current` link. Recovery under
+the lifecycle lock restores the previous files if the original pointer is still active. If the prepared pointer
+is already active, recovery keeps the matching new files and completes cleanup. Subsequent v0.1.7 lifecycle
+operations finish pending recovery before changing the host.
+
+If the installed launcher is unavailable or belongs to a historical version, invoke the already verified
+v0.1.7 installer directly. The same canonical release path works with the legacy bridge.
 
 ```bash
-sudo hei update 0.1.6 verbose=true
-sudo hei rollback 0.1.5
+sudo /bin/bash -p /opt/home-edge-infra/releases/0.1.7/install.sh --recover
 ```
 
-Rollback requires the requested release to be installed already. Bootstrap and readiness run before the active pointer switches. Rolling back to v0.1.5 restores its global Just launcher. Use `sudo just update 0.1.6` to return to Home Edge Infra. Release rollback does not reverse Ubuntu packages, application data, or changes already applied to the host. Recover applications independently from verified backups.
+If recovery fails, keep the record and review the reported cause. The command can be repeated after correcting
+the cause.
 
-To investigate recurring storage changes, record these read-only checks before and after a regular bootstrap:
+If the launcher is inconsistent and there is no pending record, rerun the verified release installer with the protected host configuration to reconcile and reactivate the same release, or update to a verified newer release. Operating system recovery and workload restoration remain separate procedures.
+
+After a failure, review the log, correct the cause and retry the explicit command. Package, firewall and
+other operating-system changes may have been applied before the pointer switches. Recover application data
+independently from verified backups.
+
+On interruption, the installer terminates its package process group and releases the lifecycle lock. The
+installer makes at most three APT attempts when every reported failure cause is recognized as transient.
+
+Record the following read-only checks before and after a regular apply to investigate recurring storage changes.
 
 ```bash
 findmnt -no SOURCE,UUID,FSTYPE,TARGET --target /srv

@@ -29,6 +29,56 @@
       - docker_storage_mount.stdout | trim == storage_device_uuid
     fail_msg: Docker requires the configured SSD to be mounted.
 
+- name: Verify targeted runtime paths before provisioning
+  when: not (ansible_run_tags | intersect(['all', 'tagged']))
+  block:
+    - name: Verify runtime paths contain no symbolic links
+      ansible.builtin.command:
+        argv:
+          - realpath
+          - --canonicalize-missing
+          - --
+          - "{{ item }}"
+        expand_argument_vars: false
+      loop:
+        - "{{ docker_data_root }}"
+        - "{{ containerd_data_root }}"
+      register: docker_runtime_paths
+      changed_when: false
+      failed_when: docker_runtime_paths.rc != 0 or docker_runtime_paths.stdout != item
+      check_mode: false
+
+    - name: Inspect existing runtime directory types
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        follow: false
+        get_checksum: false
+        get_mime: false
+        get_attributes: false
+      loop:
+        - "{{ docker_data_root }}"
+        - "{{ containerd_data_root }}"
+      register: docker_runtime_directories
+      failed_when: docker_runtime_directories.stat.exists and not docker_runtime_directories.stat.isdir | default(false)
+
+    - name: Verify runtime directories are on the configured SSD before provisioning
+      ansible.builtin.command:
+        argv:
+          - findmnt
+          - --noheadings
+          - --output
+          - UUID
+          - --target
+          - "{{ item.item if item.stat.exists else storage_mount_point }}"
+        expand_argument_vars: false
+      loop: "{{ docker_runtime_directories.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      register: docker_runtime_filesystem
+      changed_when: false
+      failed_when: docker_runtime_filesystem.rc != 0 or docker_runtime_filesystem.stdout | trim != storage_device_uuid
+      check_mode: false
+
 - name: Inspect default runtime directories
   ansible.builtin.stat:
     path: "{{ item }}"

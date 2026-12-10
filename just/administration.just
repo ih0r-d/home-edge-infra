@@ -12,7 +12,7 @@ cockpit-status:
 cockpit-logs lines="100":
     printf '\n{{ cyan }}{{ project_banner }} · COCKPIT LOGS{{ reset }}\n'
     printf '%s\n' '{{ separator }}'
-    sudo journalctl -u cockpit.socket -u cockpit.service -n "{{ lines }}" --no-pager
+    elevate=(); if [[ -z "${HOME_EDGE_INFRA_CLI:-}" && "$EUID" != 0 ]]; then elevate=(sudo); fi; "${elevate[@]}" journalctl -u cockpit.socket -u cockpit.service -n {{ quote(lines) }} --no-pager
     printf '%s\n\n' '{{ separator }}'
 
 # Display Cockpit listening configuration

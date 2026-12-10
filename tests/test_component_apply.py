@@ -1,0 +1,267 @@
+"""Verify native tag selection and real UFW rules in isolated fixtures."""
+
+from pathlib import Path
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+ANSIBLE = Path(sys.executable).with_name("ansible-playbook")
+
+
+class ComponentApplyTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="hei-component-", dir="/tmp")
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.ansible = self.root / "ansible"
+        self.environment = {
+            **os.environ,
+            "ANSIBLE_HOME": str(self.root / "ansible-home"),
+            "ANSIBLE_LOCAL_TEMP": str(self.root / "temp"),
+            "ANSIBLE_ROLES_PATH": str(self.ansible / "roles"),
+            "ANSIBLE_CONFIG": str(self.ansible / "ansible.cfg"),
+            "ANSIBLE_STDOUT_CALLBACK": "default",
+            "ANSIBLE_NOCOLOR": "1",
+        }
+
+    def play(self, filename, *arguments):
+        return subprocess.run(
+            [str(ANSIBLE), "-i", "localhost,", filename, *arguments],
+            cwd=self.ansible, env=self.environment, text=True, capture_output=True, timeout=60,
+        )
+
+    def test_native_tags_preserve_preflight_and_skip_unselected_roles(self):
+        shutil.copytree(ROOT / "ansible/playbooks", self.ansible / "playbooks")
+        (self.ansible / "ansible.cfg").write_text("[defaults]\nroles_path = roles\n")
+        bootstrap = self.ansible / "playbooks/bootstrap.yaml"
+        bootstrap.write_text(bootstrap.read_text().replace("hosts: home_edge_infra", "hosts: localhost\n  connection: local").replace("become: true", "become: false"))
+        tasks = self.ansible / "playbooks/tasks"
+        # Substitute the fact and configuration inputs. Keep the actual
+        # preflight assertion, bootstrap entry point and role-selection YAML.
+        preflight = tasks / "preflight.yaml"
+        preflight.write_text(preflight.read_text().replace("ansible.builtin.setup:", """ansible.builtin.set_fact:
+    ansible_facts:
+      distribution: "{{ fixture_distribution | default('Ubuntu') }}"
+      distribution_version: '24.04'
+      architecture: aarch64"""))
+        (tasks / "configuration.yaml").write_text(
+            "---\n- name: Fixture configuration validation\n  ansible.builtin.assert:\n"
+            "    that: fixture_config_valid | default(true) | bool\n"
+            "    fail_msg: Invalid fixture configuration\n",
+        )
+        (tasks / "summary.yaml").write_text("---\n[]\n")
+        (tasks / "deployment-preflight.yaml").write_text("---\n[]\n")
+        for role in ("base", "storage", "security", "docker", "tailscale", "samba", "cockpit", "backup"):
+            directory = self.ansible / "roles" / role / "tasks"
+            directory.mkdir(parents=True)
+            (directory / "main.yaml").write_text(
+                f"---\n- name: Reconcile fixture {role}\n  ansible.builtin.debug:\n    msg: fixture-{role}\n",
+            )
+        (self.ansible / "roles/security/tasks/firewall-services.yaml").write_text("---\n[]\n")
+        defaults = '{"security_enabled": false, "cockpit_enabled": true}'
+        result = self.play("playbooks/bootstrap.yaml", "--tags", "cockpit", "-e", defaults)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for expected in ("Validate operating system", "Fixture configuration validation", "fixture-cockpit"):
+            self.assertIn(expected, result.stdout)
+        for role in ("base", "storage", "security", "docker", "tailscale", "samba", "backup"):
+            self.assertNotIn(f"fixture-{role}", result.stdout)
+        skipped = self.play("playbooks/bootstrap.yaml", "--tags", "cockpit", "-e", '{"security_enabled": false, "cockpit_enabled": false}')
+        self.assertEqual(skipped.returncode, 0, skipped.stdout + skipped.stderr)
+        self.assertIn("skipping: [localhost]", skipped.stdout)
+        self.assertNotIn('"msg": "fixture-cockpit"', skipped.stdout)
+        for extra in ('{"fixture_distribution":"Debian"}', '{"fixture_config_valid":false}'):
+            failure = self.play("playbooks/bootstrap.yaml", "--tags", "cockpit", "-e", defaults, "-e", extra)
+            self.assertNotEqual(failure.returncode, 0, failure.stdout)
+            self.assertNotIn("fixture-cockpit", failure.stdout)
+
+    def test_docker_storage_prerequisites_before_runtime_changes(self):
+        self.ansible.mkdir()
+        (self.ansible / "ansible.cfg").write_text("[defaults]\n")
+        volume = self.root / "ssd"
+        volume.mkdir()
+        (volume / "docker").mkdir()
+        (volume / "containerd").mkdir()
+        commands = self.root / "bin"
+        commands.mkdir()
+        self.environment["PATH"] = f"{commands}:{self.environment['PATH']}"
+        uuid = "12345678-1234-1234-1234-123456789abc"
+        for command, body in (
+            ("findmnt", f"print('other-disk' if os.getenv('WRONG_RUNTIME_DISK') and sys.argv[-1].endswith('/docker') else '{uuid}')"),
+            ("realpath", "print(pathlib.Path(sys.argv[-1]).resolve())"),
+        ):
+            shim = commands / command
+            shim.write_text(f"#!{sys.executable}\nimport os, pathlib, sys\n{body}\n")
+            shim.chmod(0o755)
+        validation = (ROOT / "ansible/roles/docker/tasks/validate.yaml").read_text()
+        (self.ansible / "validate.yaml").write_text(validation.replace("/var/lib/", f"{self.root}/legacy-runtime/"))
+        (self.ansible / "docker.yaml").write_text(
+            f"""---
+- hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    storage_device_uuid: "{uuid}"
+    storage_mount_point: "{volume}"
+    docker_data_root: "{volume}/docker"
+    containerd_data_root: "{volume}/containerd"
+    ansible_python_interpreter: "{sys.executable}"
+  tasks:
+    - name: Validate actual Docker prerequisites
+      ansible.builtin.import_tasks: validate.yaml
+      tags: [docker]
+    - name: Reach the runtime modification boundary
+      ansible.builtin.debug: msg=fixture-runtime-allowed
+      tags: [docker]
+""",
+        )
+        eligible = self.play("docker.yaml", "--tags", "docker")
+        self.assertEqual(eligible.returncode, 0, eligible.stdout + eligible.stderr)
+        self.assertIn("fixture-runtime-allowed", eligible.stdout)
+        self.environment["WRONG_RUNTIME_DISK"] = "1"
+        rejected = self.play("docker.yaml", "--tags", "docker")
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn("Verify runtime directories are on the configured SSD", rejected.stdout)
+        self.assertNotIn("fixture-runtime-allowed", rejected.stdout)
+
+    @unittest.skipUnless(
+        sys.platform == "linux" and Path("/.dockerenv").is_file() and os.environ.get("HEI_TEST_UFW") == "1",
+        "Requires the explicitly enabled disposable Linux UFW fixture",
+    )
+    def test_ufw_ownership_and_targeted_changes(self):
+        subprocess.run(["ufw", "--force", "enable"], check=True, capture_output=True, timeout=10)
+        self.ansible.mkdir()
+        (self.ansible / "ansible.cfg").write_text("[defaults]\n")
+        shutil.copy(ROOT / "ansible/roles/security/tasks/firewall-services.yaml", self.ansible / "firewall-services.yaml")
+        (self.ansible / "firewall.yaml").write_text(
+            """---
+- name: Reconcile container firewall
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    security_enabled: true
+    security_firewall_enabled: true
+    samba_enabled: true
+    samba_allowed_networks:
+      - 192.0.2.0/24
+      - "2001:db8::/64"
+    cockpit_enabled: true
+    cockpit_port: 9090
+    cockpit_allowed_networks:
+      - 198.51.100.0/24
+      - "2001:db8:1::/64"
+    tailscale_enabled: true
+    security_ssh_port: 22
+  tasks:
+    - name: Reconcile the selected service rules
+      ansible.builtin.import_tasks: firewall-services.yaml
+      tags:
+        - cockpit
+        - samba
+        - tailscale
+        - security
+""",
+        )
+
+        def rule(*arguments):
+            result = subprocess.run(["ufw", "allow", *arguments], capture_output=True, text=True, timeout=8)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        def state():
+            paths = (Path("/etc/ufw/user.rules"), Path("/etc/ufw/user6.rules"))
+            return [path.read_text() for path in paths]
+
+        def reconcile(tag, *args):
+            result = self.play("firewall.yaml", "--tags", tag, *args)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return result
+
+        def marker(text):
+            return text.encode().hex()
+
+        rule("22/tcp", "comment", "Administrator SSH")
+        rule("from", "192.0.2.0/24", "to", "any", "port", "445", "proto", "tcp", "comment", "Home Pi Infra SEC-03 Samba")
+        rule("from", "203.0.113.0/24", "to", "any", "port", "9091", "proto", "tcp", "comment", "Administrator Cockpit")
+        rule("from", "203.0.113.0/24", "to", "any", "port", "9092", "proto", "tcp", "comment", "Home Edge Infra SEC-03 Cockpit")
+        reconcile("cockpit")
+        ipv4, ipv6 = state()
+        self.assertIn(marker("Home Pi Infra SEC-03 Samba"), ipv4)
+        self.assertIn(marker("Home Edge Infra SEC-03 Cockpit"), ipv4)
+        self.assertIn(marker("Home Edge Infra SEC-03 Cockpit"), ipv6)
+        self.assertNotIn("tcp 9092", ipv4)
+        self.assertIn(marker("Administrator Cockpit"), ipv4)
+        self.assertIn(marker("Administrator SSH"), ipv4)
+        self.assertRegex(reconcile("cockpit").stdout, r"changed=0\s+unreachable=0\s+failed=0")
+        reconcile("samba")
+        ipv4, ipv6 = state()
+        self.assertIn(marker("Home Pi Infra SEC-03 Samba"), ipv4)
+        self.assertEqual(sum("tcp 445" in tuple_line and "192.0.2.0" in tuple_line for tuple_line in ipv4.splitlines()
+                             if tuple_line.startswith("### tuple ###")), 1)
+        self.assertIn(marker("Home Edge Infra SEC-03 Samba"), ipv6)
+        without_tailnet = [tuple_line for rules in state() for tuple_line in rules.splitlines()
+                           if tuple_line.startswith("### tuple ###") and "tailscale0" not in tuple_line]
+        reconcile("tailscale", "-e", '{"tailscale_enabled":false,"cockpit_port":9080}')
+        self.assertNotIn("in_tailscale0", "".join(state()))
+        remaining = [tuple_line for rules in state() for tuple_line in rules.splitlines()
+                     if tuple_line.startswith("### tuple ###")]
+        self.assertEqual(remaining, without_tailnet)
+        reconcile("samba", "-e", '{"samba_enabled":false}')
+        self.assertNotIn(marker("Home Pi Infra SEC-03 Samba"), "".join(state()))
+        self.assertNotIn(marker("Home Edge Infra SEC-03 Samba"), "".join(state()))
+        self.assertIn(marker("Administrator SSH"), "".join(state()))
+        self.assertIn(marker("Administrator Cockpit"), "".join(state()))
+
+        wrapper_dir = self.root / "fault-bin"
+        wrapper_dir.mkdir()
+        wrapper = wrapper_dir / "ufw"
+        wrapper.write_text(
+            """#!/bin/bash
+case " $* " in
+    *' --dry-run '*|*' delete '*) exec /usr/sbin/ufw "$@" ;;
+esac
+if [[ " $* " == *" $FIXTURE_UFW_PORT "* ]]; then
+    case "$FIXTURE_UFW_FAULT: $* " in
+        ipv4:*' from 198.51.100.0/24 '*|ipv6:*' from 2001:db8:1::/64 '*|interface:*' on tailscale0 '*)
+            printf 'Injected replacement write failure\\n' >&2
+            exit 65 ;;
+    esac
+fi
+exec /usr/sbin/ufw "$@"
+"""
+        )
+        wrapper.chmod(0o755)
+        old_port = 9090
+        for new_port, fault in ((9091, "ipv4"), (9092, "ipv6"), (9093, "interface")):
+            with self.subTest(fault=fault):
+                extra_vars = f'{{"cockpit_port":{new_port}}}'
+                previous = [
+                    line for family in state() for line in family.splitlines()
+                    if line.startswith(f"### tuple ### allow tcp {old_port} ")
+                    and marker("Home Edge Infra SEC-03 Cockpit") in line
+                ]
+                self.assertTrue(previous)
+                original_path = self.environment["PATH"]
+                self.environment.update({
+                    "PATH": f"{wrapper_dir}:{original_path}", "FIXTURE_UFW_PORT": str(new_port),
+                    "FIXTURE_UFW_FAULT": fault,
+                })
+                try:
+                    failed = self.play("firewall.yaml", "--tags", "cockpit", "-e", extra_vars)
+                finally:
+                    self.environment["PATH"] = original_path
+                self.assertEqual(failed.returncode, 2, failed.stdout + failed.stderr)
+                self.assertIn("Injected replacement write failure", failed.stdout + failed.stderr)
+                for line in previous:
+                    self.assertIn(line, "".join(state()))
+                reconcile("cockpit", "-e", extra_vars)
+                self.assertRegex(reconcile("cockpit", "-e", extra_vars).stdout, r"changed=0\s+unreachable=0\s+failed=0")
+                for line in previous:
+                    self.assertNotIn(line, "".join(state()))
+                self.assertIn(marker("Administrator SSH"), "".join(state()))
+                self.assertIn(marker("Administrator Cockpit"), "".join(state()))
+                old_port = new_port

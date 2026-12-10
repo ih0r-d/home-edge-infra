@@ -37,15 +37,13 @@
     get_checksum: false
     get_attributes: false
     get_mime: false
-  loop:
-    - "{{ docker_data_root }}"
-    - "{{ containerd_data_root }}"
-    - "{{ storage_services_dir }}"
-    - "{{ storage_apps_dir }}"
-    - "{{ storage_mount_point }}/lab"
-    - "{{ storage_shared_dir }}"
-    - "{{ storage_backups_dir }}"
-    - "{{ storage_mount_point }}/logs"
+  loop: >-
+    {{
+      [docker_data_root, containerd_data_root]
+      + ([] if hei_docker_readiness_only | default(false) else [
+          storage_services_dir, storage_apps_dir, storage_mount_point + '/lab',
+          storage_shared_dir, storage_backups_dir, storage_mount_point + '/logs'])
+    }}
   register: deployment_workspace_directories
 
 - name: Verify SSD workspace directories

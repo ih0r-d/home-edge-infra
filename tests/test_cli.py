@@ -9,7 +9,9 @@ import pty
 import re
 import select
 import signal
+import struct
 import subprocess
+import termios
 import tempfile
 import time
 import unittest
@@ -52,9 +54,10 @@ class StageRunnerTests(unittest.TestCase):
             "--run", "Readiness", "--", "bash", "-c", "printf 'readiness passed\\n'",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("[PENDING]", result.stdout)
+        self.assertIn("[RUN] Bootstrap", result.stdout)
+        self.assertNotIn("[PENDING] Bootstrap Readiness", result.stdout)
         self.assertIn("Tailscale disabled", result.stdout)
-        self.assertIn("[3/3]", result.stdout)
+        self.assertIn("100% | 4/4 stages processed", result.stdout)
         self.assertIn("[CHANGED] fixture", result.stdout)
         self.assertIn("[OK] Readiness", result.stdout)
         self.assertNotIn("\x1b[", result.stdout + result.stderr)
@@ -68,6 +71,18 @@ class StageRunnerTests(unittest.TestCase):
         self.assertIn("Bootstrap failed", result.stdout + result.stderr)
         self.assertIn("exit 23", result.stderr)
         self.assertIn("safe failure", next(self.logs.glob("*.log")).read_text())
+
+    def test_malformed_progress_events_preserve_command_output_and_status(self) -> None:
+        result = self.run_stage(
+            "--run", "Bootstrap", "--", "bash", "-c",
+            'printf \'%s\\n\' \'["task",\' \'["task", 12]\' \'["stats", [-1, 0, 0]]\' '
+            '>>"$HOME_EDGE_INFRA_PROGRESS_EVENTS"; printf "[WARN] underlying command failed\\n"; exit 19',
+        )
+        self.assertEqual(result.returncode, 19)
+        output = result.stdout + result.stderr
+        self.assertIn("underlying command failed", output)
+        self.assertIn("Malformed Ansible progress event", output)
+        self.assertNotIn("Traceback", output)
 
     def test_compact_dependencies_preserve_native_diagnostics(self) -> None:
         result = self.run_stage(
@@ -178,9 +193,10 @@ class StageRunnerTests(unittest.TestCase):
 
         try:
             deadline = time.monotonic() + 5
-            while b"child-ready" not in output and proc.poll() is None and time.monotonic() < deadline:
+            while (b"child-ready" not in output or b"Elapsed" not in output) and proc.poll() is None and time.monotonic() < deadline:
                 output += read_output(0.1)
             self.assertIn(b"child-ready", output)
+            self.assertIn(b"Elapsed", output)
             proc.send_signal(received)
             deadline = time.monotonic() + 5
             while proc.poll() is None and time.monotonic() < deadline:
@@ -198,6 +214,49 @@ class StageRunnerTests(unittest.TestCase):
         self.assertIn(b"\r\x1b[K", output)
         self.assertNotIn(b"[0/1]", output)
         self.assertEqual(child_terminated.read_text(), "terminated")
+        self.assertEqual(list(self.root.glob("hei-stage.*")), [])
+
+
+    def test_live_progress_survives_a_narrow_resize_without_new_spinner_lines(self) -> None:
+        master, slave = pty.openpty()
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 26, 90, 0, 0))
+        gate = self.root / "complete-stage"
+        program = """printf '%s\\n' '["task", "Checking fixture readiness"]' > "$HOME_EDGE_INFRA_PROGRESS_EVENTS"
+while [[ ! -f "$1" ]]; do sleep .05; done"""
+        proc = subprocess.Popen(
+            ["bash", "-c", 'for ((i=0; i<30; i++)); do printf "Existing scrollback %d\\n" "$i"; done; exec "$@"', "_",
+             str(RUNNER), "test", "false", str(ROOT), "--plan", "Readiness", "--log-root", str(self.logs),
+             "--run", "Readiness", "--", "bash", "-c", program, "fixture", str(gate)],
+            stdin=slave, stdout=slave, stderr=slave,
+            env={**os.environ, "TERM": "xterm", "CI": "", "NO_COLOR": "1", "TMPDIR": str(self.root)},
+        )
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        self.addCleanup(lambda: proc.kill() if proc.poll() is None else None)
+
+        def read_until(needle: bytes) -> bytes:
+            result = b""
+            deadline = time.monotonic() + 8
+            while needle not in result and time.monotonic() < deadline:
+                if select.select([master], [], [], 0.1)[0]:
+                    result += os.read(master, 4096)
+            self.assertIn(needle, result)
+            return result
+
+        before_resize = read_until(b"Checking fixture readiness")
+        self.assertIn(b"Existing scrollback 0\r\n", before_resize)
+        self.assertIn(b"Existing scrollback 29\r\n", before_resize)
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 12, 24, 0, 0))
+        compact = read_until(b"% 00:")
+        self.assertNotIn(b"\r\n", compact)
+        self.assertNotIn(b"100%", compact)
+        gate.touch()
+        self.assertEqual(proc.wait(timeout=8), 0)
+        final = read_until(b"100%")
+        self.assertNotIn(b"\x1b[32m", final)
+        output = before_resize + compact + final
+        for control in (b"\x1b[2J", b"\x1b[3J", b"\x1b[?1049h", b"\x1bc"):
+            self.assertNotIn(control, output)
         self.assertEqual(list(self.root.glob("hei-stage.*")), [])
 
 
@@ -310,16 +369,16 @@ class AnsibleCallbackTests(unittest.TestCase):
         callback._display.display.side_effect = lambda line, **kwargs: displayed.append(line)
 
         class Task:
-            def __init__(self, no_log: bool = False) -> None:
+            def __init__(self, name="fixture unchanged task", no_log: bool = False) -> None:
+                self.name = name
                 self.no_log = no_log
 
-            @staticmethod
-            def get_name() -> str:
-                return "fixture unchanged task"
+            def get_name(self) -> str:
+                return self.name
 
         class Result:
             task = Task()
-            task_name = "fixture unchanged task"
+            task_name = property(lambda self: self.task.get_name())
             result = {"changed": False, "warnings": ["fixture warning"]}
             warnings = ["fixture warning"]
 
@@ -333,6 +392,8 @@ class AnsibleCallbackTests(unittest.TestCase):
         self.assertEqual(len(handled), 1)
         self.assertIsInstance(handled[0], Result)
         self.assertEqual(callback.warning_count, 1)
+        callback.v2_runner_item_on_ok(Result())
+        self.assertEqual(callback.warning_count, 1)
         self.assertIn("fixture unchanged task", self.log.read_text())
 
         class Host:
@@ -343,7 +404,7 @@ class AnsibleCallbackTests(unittest.TestCase):
         class ChangedResult(Result):
             result = {"changed": True}
             _host = Host()
-            task_name = "create fixture directory"
+            task = Task("create fixture directory")
 
         callback.v2_runner_on_ok(ChangedResult())
         self.assertEqual(displayed, ["[CHANGED] create fixture directory"])
@@ -351,8 +412,7 @@ class AnsibleCallbackTests(unittest.TestCase):
         self.assertEqual(displayed, ["[CHANGED] create fixture directory"])
 
         class SecretResult(Result):
-            task = Task(no_log=True)
-            task_name = "secret task"
+            task = Task("secret task", no_log=True)
             result = {"changed": False, "secret": "CALLBACK_PRIVATE_SECRET"}
             warnings = []
 
@@ -361,8 +421,7 @@ class AnsibleCallbackTests(unittest.TestCase):
         self.assertNotIn("secret task", self.log.read_text())
 
         class FailedResult(SecretResult):
-            task = Task()
-            task_name = "fixture failure task"
+            task = Task("fixture failure task")
             result = {"failed": True, "msg": "fixture failure diagnostics"}
 
         callback.v2_runner_on_failed(FailedResult())
@@ -370,8 +429,7 @@ class AnsibleCallbackTests(unittest.TestCase):
         self.assertIn("fixture failure diagnostics", self.log.read_text())
 
         class SecretFailure(FailedResult):
-            task = Task(no_log=True)
-            task_name = "redacted failure task"
+            task = Task("redacted failure task", no_log=True)
             result = {"failed": True, "msg": "CALLBACK_PRIVATE_SECRET"}
 
         with mock.patch.object(type(callback).__mro__[1], "v2_runner_on_failed", return_value=None):
@@ -389,7 +447,7 @@ class AnsibleCallbackTests(unittest.TestCase):
                 return {"changed": 2, "failures": 0, "unreachable": 0}
 
         callback.v2_playbook_on_stats(Stats())
-        self.assertIn("Changed: 2 | Warnings: 2 | Failed: 0", output)
+        self.assertIn("Changed tasks: 2 | Warnings: 1 | Failed: 0", output)
 
 
 if __name__ == "__main__":

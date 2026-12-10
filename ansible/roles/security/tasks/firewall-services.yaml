@@ -1,8 +1,5 @@
 ---
 - name: Reconcile managed Samba and Cockpit firewall rules
-  # The security role is also imported for tagged service runs, including disabled services.
-  tags:
-    - always
   when:
     - security_enabled | bool
     - security_firewall_enabled | bool
@@ -10,27 +7,36 @@
   vars:
     security_ufw_services: >-
       {{
-        (['samba', 'cockpit'] if ansible_run_tags | intersect(['all', 'tagged', 'security'])
+        (['samba', 'cockpit']
+         if ansible_run_tags | intersect(['all', 'tagged', 'security', 'tailscale'])
          else ansible_run_tags | intersect(['samba', 'cockpit']))
         | difference(ansible_skip_tags)
       }}
-    # Legacy comments cannot prove ownership because adding a rule could have replaced a manual comment.
-    # UFW stores comments as hex in the tuples it writes and prints during a dry run.
+    security_ufw_tailscale_only: >-
+      {{ 'tailscale' in ansible_run_tags
+         and not (ansible_run_tags | intersect(['all', 'tagged', 'security', 'cockpit', 'samba'])) }}
+    # Only the exact SEC-03 markers and tuples qualify. Older generic comments
+    # could have been written over an administrator's rule.
+    # UFW encodes comments as hexadecimal in stored and dry-run tuples.
     security_ufw_service:
       samba:
         enabled: "{{ samba_enabled }}"
         port: 445
         networks: "{{ samba_allowed_networks }}"
-        comment: "{{ infra_managed_product_name }} SEC-03 Samba"
-        marker: "486f6d6520506920496e667261205345432d30332053616d6261"
+        comment: Home Edge Infra SEC-03 Samba
+        markers:
+          - "486f6d6520506920496e667261205345432d30332053616d6261"
+          - "486f6d65204564676520496e667261205345432d30332053616d6261"
       cockpit:
         enabled: "{{ cockpit_enabled }}"
         port: "{{ cockpit_port }}"
         networks: "{{ cockpit_allowed_networks }}"
-        comment: "{{ infra_managed_product_name }} SEC-03 Cockpit"
-        marker: "486f6d6520506920496e667261205345432d303320436f636b706974"
-    security_ufw_probe_comment: "{{ infra_managed_product_name }} SEC-03 probe"
-    security_ufw_probe_marker: "486f6d6520506920496e667261205345432d30332070726f6265"
+        comment: Home Edge Infra SEC-03 Cockpit
+        markers:
+          - "486f6d6520506920496e667261205345432d303320436f636b706974"
+          - "486f6d65204564676520496e667261205345432d303320436f636b706974"
+    security_ufw_probe_comment: Home Edge Infra SEC-03 probe
+    security_ufw_probe_marker: "486f6d65204564676520496e667261205345432d30332070726f6265"
     security_ufw_tuple_pattern: "(?m)^### tuple ### ([^\\r\\n]+)$"
     security_ufw_ipv6_setting: >-
       {{
@@ -58,7 +64,8 @@
       {%- for service in security_ufw_services if security_ufw_service[service].enabled | bool -%}
       {%- set policy = security_ufw_service[service] -%}
       {%- for target in security_ufw_families -%}
-      {%- for source in policy.networks | unique if source == 'any' or ((':' in source) == (target == '::/0')) -%}
+      {%- for source in policy.networks | unique
+            if not security_ufw_tailscale_only and (source == 'any' or ((':' in source) == (target == '::/0'))) -%}
       {%- set result.rules = result.rules + [dict(service=service, source=source, target=target, interface='')] -%}
       {%- endfor -%}
       {%- if tailscale_enabled | bool -%}
@@ -68,6 +75,18 @@
       {%- endfor -%}
       {%- endfor -%}
       {{ result.rules }}
+    security_ufw_additions: "{{ security_ufw_changes | rejectattr('delete') | list }}"
+    security_ufw_removals: "{{ security_ufw_changes | selectattr('delete') | list }}"
+  module_defaults:
+    community.general.ufw:
+      rule: allow
+      proto: tcp
+      port: "{{ item.fields[2] }}"
+      to_ip: "{{ item.fields[3] }}"
+      from_ip: "{{ item.fields[5] }}"
+      interface: "{{ 'tailscale0' if item.fields[6] == 'in_tailscale0' else omit }}"
+      direction: "{{ 'in' if item.fields[6] == 'in_tailscale0' else omit }}"
+      comment: "{{ item.comment | default(security_ufw_service[item.owner].comment) }}"
   block:
     - name: Read the UFW address-family setting
       ansible.builtin.slurp:
@@ -150,29 +169,37 @@
           {%- set plan = namespace(desired=[], add=[], remove=[]) -%}
           {%- for probe in security_ufw_probes.results -%}
           {%- set request = probe.item -%}
-          {%- set policy = security_ufw_service[request.service] -%}
           {%- set preview = probe.stdout | regex_findall(security_ufw_tuple_pattern) -%}
           {%- set probe_tuple = preview | select('search', ' comment=' + security_ufw_probe_marker + '$') | first -%}
           {%- set fields = probe_tuple.split() -%}
-          {%- set desired = (fields[:7] + ['comment=' + policy.marker]) | join(' ') -%}
+          {%- set desired = fields[:7] | join(' ') -%}
+          {%- set tuples = security_ufw_current[request.target] -%}
+          {%- set markers = security_ufw_service[request.service].markers -%}
           {%- if desired not in plan.desired
-                and preview | length == (security_ufw_current[request.target] | length) + 1 -%}
+                and preview | length == (tuples | length) + 1 -%}
           {%- set plan.add = plan.add + [dict(fields=fields[:7], owner=request.service, delete=false)] -%}
           {%- endif -%}
           {%- set plan.desired = plan.desired + [desired] -%}
           {%- endfor -%}
           {%- for target, tuples in security_ufw_current.items() -%}
-          {%- for rule in tuples if rule not in plan.desired -%}
+          {%- for rule in tuples -%}
           {%- set fields = rule.split() -%}
-          {%- if tuples | select('equalto', rule) | list | length == 1
+          {%- set identity = fields[:7] | join(' ') -%}
+          {%- if identity not in plan.desired
+                and tuples | select('match', '^' + (identity | regex_escape) + '(?: |$)') | list | length == 1
+                and (not security_ufw_tailscale_only or fields[6] | default('') == 'in_tailscale0')
                 and fields | length == 8 and fields[0:2] == ['allow', 'tcp'] and fields[3:5] == [target, 'any']
                 and fields[5] is match('^[0-9A-Fa-f:.]+(?:/[0-9]+)?$')
                 and (fields[6] == 'in' or (fields[6] == 'in_tailscale0' and fields[5] == target)) -%}
-          {%- for service in security_ufw_services if fields[7] == 'comment=' + security_ufw_service[service].marker -%}
+          {%- for service in security_ufw_services if fields[7][8:] in security_ufw_service[service].markers
+                and fields[7].startswith('comment=') -%}
           {%- if (service == 'samba' and fields[2] == '445')
                 or (service == 'cockpit' and fields[2] is match('^[0-9]{4,5}$')
                     and 1024 <= fields[2] | int <= 65535) -%}
-          {%- set plan.remove = plan.remove + [dict(fields=fields[:7], owner=service, delete=true)] -%}
+          {%- set comment = ('Home Pi Infra SEC-03 ' + (service | capitalize))
+                if fields[7][8:] == security_ufw_service[service].markers[0]
+                else security_ufw_service[service].comment -%}
+          {%- set plan.remove = plan.remove + [dict(fields=fields[:7], owner=service, delete=true, comment=comment)] -%}
           {%- endif -%}
           {%- endfor -%}
           {%- endif -%}
@@ -190,17 +217,47 @@
       failed_when: security_ufw_recheck.content | default('') != item.content
       when: security_ufw_changes | length > 0
 
-    - name: Apply only verified service rule changes
-      community.general.ufw:
-        rule: allow
-        proto: tcp
-        port: "{{ item.fields[2] }}"
-        to_ip: "{{ item.fields[3] }}"
-        from_ip: "{{ item.fields[5] }}"
-        interface: "{{ 'tailscale0' if item.fields[6] == 'in_tailscale0' else omit }}"
-        direction: "{{ 'in' if item.fields[6] == 'in_tailscale0' else omit }}"
-        comment: "{{ security_ufw_service[item.owner].comment }}"
-        delete: "{{ item.delete }}"
+    - name: Add required service rules
+      community.general.ufw: {}
+      loop: "{{ security_ufw_additions }}"
+      loop_control:
+        label: "{{ item.owner }} {{ item.fields[5] }} -> {{ item.fields[3] }}:{{ item.fields[2] }}"
+
+    - name: Read UFW tuples before removing obsolete service rules
+      ansible.builtin.slurp:
+        src: "{{ security_ufw_rule_files[item] }}"
+      loop: "{{ security_ufw_families }}"
+      register: security_ufw_updated_rules
+      when: not ansible_check_mode and security_ufw_changes | length > 0
+
+    - name: Verify required additions and exact ownership before removals
+      ansible.builtin.assert:
+        that:
+          - security_ufw_matching_tuples | length == 1
+          - security_ufw_matching_tuples[0] == security_ufw_expected_tuple
+        fail_msg: Required UFW rules or ownership could not be verified. Obsolete rules were left untouched.
+        quiet: true
+      vars:
+        security_ufw_identity: "{{ item.fields | join(' ') }}"
+        security_ufw_owner_markers: "{{ security_ufw_service[item.owner].markers }}"
+        security_ufw_expected_marker: >-
+          {{ security_ufw_owner_markers[0] if item.comment | default('') is match('^Home Pi Infra ')
+             else security_ufw_owner_markers[1] }}
+        security_ufw_expected_tuple: "{{ security_ufw_identity + ' comment=' + security_ufw_expected_marker }}"
+        security_ufw_matching_tuples: >-
+          {{
+            security_ufw_updated_rules.results | selectattr('item', 'equalto', item.fields[3])
+            | map(attribute='content') | first | b64decode | regex_findall(security_ufw_tuple_pattern)
+            | select('match', '^' + (security_ufw_identity | regex_escape) + '(?: |$)') | list
+          }}
       loop: "{{ security_ufw_changes }}"
+      loop_control:
+        label: "{{ item.owner }} {{ item.fields[5] }} -> {{ item.fields[3] }}:{{ item.fields[2] }}"
+      when: not ansible_check_mode
+
+    - name: Remove only verified obsolete service rules
+      community.general.ufw:
+        delete: true
+      loop: "{{ security_ufw_removals }}"
       loop_control:
         label: "{{ item.owner }} {{ item.fields[5] }} -> {{ item.fields[3] }}:{{ item.fields[2] }}"

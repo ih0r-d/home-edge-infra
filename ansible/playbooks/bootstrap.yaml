@@ -5,15 +5,59 @@
   gather_facts: false
 
   pre_tasks:
+    - name: Verify the supported platform
+      ansible.builtin.debug:
+        msg: Checking the operating system
+      tags:
+        - always
+        - hei-stage-platform
+
     - name: Run system preflight
       ansible.builtin.import_tasks: tasks/preflight.yaml
       tags:
         - always
 
+    - name: Begin configuration validation
+      ansible.builtin.debug:
+        msg: Checking the host configuration
+      tags:
+        - always
+        - hei-stage-configuration
+
     - name: Load infrastructure configuration
       ansible.builtin.import_tasks: tasks/configuration.yaml
       tags:
         - always
+
+    - name: Check targeted firewall prerequisites
+      when:
+        - security_enabled | bool
+        - security_firewall_enabled | bool
+        - not (ansible_run_tags | intersect(['all', 'tagged', 'security']))
+      tags:
+        - cockpit
+        - samba
+        - tailscale
+      block:
+        - name: Inspect the managed firewall
+          ansible.builtin.command:
+            argv:
+              - /usr/sbin/ufw
+              - status
+          environment:
+            LC_ALL: C
+          register: hei_target_ufw
+          changed_when: false
+          failed_when: false
+          check_mode: false
+
+        - name: Require an active firewall for targeted service reconciliation
+          ansible.builtin.assert:
+            that:
+              - hei_target_ufw.rc == 0
+              - hei_target_ufw.stdout is search('(?m)^Status: active$')
+            fail_msg: The managed firewall is unavailable or inactive. Run sudo hei apply security first.
+            quiet: true
 
   tasks:
     - name: Provision infrastructure

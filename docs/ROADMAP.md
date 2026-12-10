@@ -99,8 +99,9 @@
 | Version | Scope |
 | --- | --- |
 | 0.1.5 | Developer Experience |
-| 0.1.6 | Rebranding, Migration, HEI CLI and Reliability |
-| 0.2.0 | Multi-OS and Multi-platform Support |
+| 0.1.6 | Rebranding, Migration and Reliability |
+| 0.1.7 | Developer & Operator Experience |
+| 0.2.0 | Universal Foundation |
 | 0.3.0 | Observability and Operations |
 | 0.4.0 | Networking and Connectivity |
 | 0.5.0 | Backup and Disaster Recovery |
@@ -113,3 +114,7 @@
 v0.2.0 targets Ubuntu Server, Debian and Raspberry Pi OS Lite 64-bit on ARM64 and AMD64. It will need automatic platform detection and hardware-independent infrastructure. Exact supported distribution releases are a v0.2.0 planning decision.
 
 v0.1.6 retains the Raspberry Pi 5 and Ubuntu Server 24.04 LTS ARM64 baseline. See the [hardware checklist](acceptance.md) for confirmed and pending acceptance.
+
+v0.1.7 preserves the upgrade path v0.1.5 → v0.1.6 → v0.1.7. Release rollback requires a verified source and target pair. No historical target is eligible from v0.1.7. Automated validation, full-system Ubuntu VM acceptance and physical Pi acceptance are tracked separately in [acceptance](acceptance.md).
+
+v0.3.0 includes a custom HEI SSH MOTD. v0.4.0 includes declarative Tailscale Serve integration.

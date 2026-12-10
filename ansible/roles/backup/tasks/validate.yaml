@@ -51,3 +51,20 @@
       - backup_storage_mount.rc == 0
       - backup_storage_mount.stdout | trim == storage_device_uuid
     fail_msg: Backup requires the configured SSD to be mounted.
+
+- name: Inspect backup repository password
+  ansible.builtin.stat:
+    path: "{{ backup_password_path }}"
+    follow: false
+  register: backup_password_file
+
+- name: Validate backup repository credentials
+  ansible.builtin.assert:
+    that:
+      - backup_password_file.stat.exists
+      - backup_password_file.stat.isreg | default(false)
+      - backup_password_file.stat.size | default(0) > 0
+      - backup_password_file.stat.mode | default('') == '0600'
+      - backup_password_file.stat.uid | default(-1) == 0
+    fail_msg: Backup repository password is missing or insecure.
+  when: backup_timer_enabled | bool

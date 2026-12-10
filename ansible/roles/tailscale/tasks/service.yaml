@@ -5,6 +5,15 @@
     enabled: true
     state: started
 
+- name: Verify that Tailscale is active
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - is-active
+      - "{{ tailscale_service_name }}"
+  changed_when: false
+  when: not ansible_check_mode
+
 - name: Verify Tailscale installation
   ansible.builtin.command:
     argv:
@@ -139,7 +148,7 @@
 
     - name: Display Tailscale authentication instructions
       ansible.builtin.debug:
-        msg: Run just tailscale-login on the host to authenticate Tailscale manually.
+        msg: Run sudo hei login tailscale on the host to authenticate Tailscale manually.
       when:
         - tailscale_backend_state == 'NeedsLogin'
         - not tailscale_enrollment_candidate or not tailscale_auth_key_file.stat.exists

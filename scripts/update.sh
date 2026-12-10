@@ -36,4 +36,4 @@ if [[ "$operation" == rollback ]]; then
     installer_arguments+=(--reuse-installed-release)
 fi
 
-exec bash "$installer" "${installer_arguments[@]}"
+exec /bin/bash -p "$installer" "${installer_arguments[@]}"
