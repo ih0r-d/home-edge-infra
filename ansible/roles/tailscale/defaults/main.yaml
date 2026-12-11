@@ -1,5 +1,5 @@
 ---
-tailscale_repository_url: https://pkgs.tailscale.com/stable/ubuntu
+tailscale_repository_url: "{{ tailscale_platform_repository_url }}"
 
 tailscale_keyring_directory: /etc/apt/keyrings
 tailscale_keyring_path: "{{ tailscale_keyring_directory }}/tailscale.gpg"

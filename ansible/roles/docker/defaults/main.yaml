@@ -1,7 +1,7 @@
 ---
-docker_repository_url: https://download.docker.com/linux/ubuntu
+docker_repository_url: "{{ docker_platform_repository_url }}"
 docker_repository_channel: stable
-docker_repository_architecture: arm64
+docker_repository_architecture: "{{ docker_platform_repository_architecture }}"
 
 docker_keyring_directory: /etc/apt/keyrings
 docker_keyring_path: "{{ docker_keyring_directory }}/docker.asc"

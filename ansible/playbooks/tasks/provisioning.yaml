@@ -69,6 +69,9 @@
     - name: Provision Docker Engine
       ansible.builtin.import_role:
         name: docker
+      vars:
+        docker_platform_repository_url: https://download.docker.com/linux/ubuntu
+        docker_platform_repository_architecture: arm64
 
 - name: Reconcile Tailscale
   tags:
@@ -84,6 +87,8 @@
     - name: Provision Tailscale
       ansible.builtin.import_role:
         name: tailscale
+      vars:
+        tailscale_platform_repository_url: https://pkgs.tailscale.com/stable/ubuntu
       when: tailscale_enabled | bool
 
 - name: Reconcile Samba

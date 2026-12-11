@@ -1,6 +1,7 @@
 """Verify native tag selection and real UFW rules in isolated fixtures."""
 
 from pathlib import Path
+import json
 import os
 import shutil
 import subprocess
@@ -67,11 +68,20 @@ class ComponentApplyTests(unittest.TestCase):
         )
         (tasks / "summary.yaml").write_text("---\n[]\n")
         (tasks / "deployment-preflight.yaml").write_text("---\n[]\n")
-        for role in ("base", "storage", "security", "docker", "tailscale", "samba", "cockpit", "backup"):
+        roles = ("base", "storage", "security", "docker", "tailscale", "samba", "cockpit", "backup")
+        repository_variables = {
+            "docker": ("docker_repository_url", "docker_repository_architecture"),
+            "tailscale": ("tailscale_repository_url",),
+        }
+        for role in roles:
             directory = self.ansible / "roles" / role / "tasks"
             directory.mkdir(parents=True)
+            message = f"fixture-{role}"
+            if role in repository_variables:
+                shutil.copytree(ROOT / "ansible/roles" / role / "defaults", directory.parent / "defaults")
+                message = [message, *(f"{{{{ {name} }}}}" for name in repository_variables[role])]
             (directory / "main.yaml").write_text(
-                f"---\n- name: Reconcile fixture {role}\n  ansible.builtin.debug:\n    msg: fixture-{role}\n",
+                f"---\n- name: Reconcile fixture {role}\n  ansible.builtin.debug:\n    msg: {json.dumps(message)}\n",
             )
         (self.ansible / "roles/security/tasks/firewall-services.yaml").write_text("---\n[]\n")
         defaults = '{"security_enabled": false, "cockpit_enabled": true}'
@@ -90,6 +100,39 @@ class ComponentApplyTests(unittest.TestCase):
         )
         self.assertNotEqual(invalid_config.returncode, 0, invalid_config.stdout)
         self.assertNotIn("fixture-cockpit", invalid_config.stdout)
+
+        full_config = json.dumps({
+            "security_enabled": False, "tailscale_enabled": True, "samba_enabled": True,
+            "cockpit_enabled": True, "backup_enabled": True,
+        })
+        baseline = {
+            "docker": ("https://download.docker.com/linux/ubuntu", "arm64"),
+            "tailscale": ("https://pkgs.tailscale.com/stable/ubuntu",),
+        }
+        overrides = {
+            "docker": ("https://docker.example.invalid/ubuntu", "amd64"),
+            "tailscale": ("https://tailscale.example.invalid/ubuntu",),
+        }
+        inventory_vars = {
+            name: value
+            for role, names in repository_variables.items()
+            for name, value in zip(names, overrides[role], strict=True)
+        }
+        inventory = self.ansible / "inventory.yaml"
+        inventory.write_text(json.dumps({"all": {"hosts": {"localhost": inventory_vars}}}))
+
+        for tags, selected in (((), roles), (("--tags", "docker"), ("docker",)), (("--tags", "tailscale"), ("tailscale",))):
+            for inventory_args, values in (((), baseline), (("-i", str(inventory)), overrides)):
+                with self.subTest(tags=tags, inventory_overrides=bool(inventory_args)):
+                    result = self.play("playbooks/bootstrap.yaml", *tags, *inventory_args, "-e", full_config)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    for role in roles:
+                        if role in selected and role != "security":
+                            self.assertIn(f'"fixture-{role}"', result.stdout)
+                            for value in values.get(role, ()):
+                                self.assertIn(f'"{value}"', result.stdout)
+                        else:
+                            self.assertNotIn(f'"fixture-{role}"', result.stdout)
 
         release.write_text('ID=debian\nVERSION_ID="13"\nVERSION_CODENAME=trixie\n')
         for arguments in (("--tags", "cockpit"), ("--tags", "cockpit", "--check")):

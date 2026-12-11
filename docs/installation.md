@@ -23,6 +23,8 @@ The v0.2.0 platform check recognizes the seven combinations in the [approved mat
 
 Provisioning is enabled only on Ubuntu 24.04 ARM64. The installer rejects other target combinations, excluded platforms and conflicting metadata before taking a lifecycle lock or preparing the host. Ansible runs the same check before validating the host configuration or running roles.
 
+The bootstrap playbook supplies the Ubuntu repository settings and Docker package architecture to the shared Docker and Tailscale roles. Workload storage is still identified by the configured filesystem UUID.
+
 To enroll a new Tailscale node automatically, provide a protected file containing a reusable or ephemeral Tailscale auth key:
 
 ```bash

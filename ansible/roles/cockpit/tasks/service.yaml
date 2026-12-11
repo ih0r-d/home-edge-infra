@@ -34,5 +34,5 @@
   ansible.builtin.debug:
     msg:
       url: "https://{{ system_hostname }}:{{ cockpit_port }}"
-      authentication: Ubuntu system user
+      authentication: System user account
       service: "{{ cockpit_socket_name }}"
