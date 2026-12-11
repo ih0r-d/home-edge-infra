@@ -152,6 +152,7 @@ class InstallerLifecycleTests(unittest.TestCase):
             f' "{inherited_lock}" && [[ -n "$project_root" \\',
         )
         source = source.replace('"/etc/os-release"', f'"{self.root / "os-release"}"')
+        source = source.replace('"/etc/rpi-issue"', f'"{self.root / "rpi-issue"}"')
         source = source.replace(". /etc/os-release", f'. "{self.root / "os-release"}"')
         source = source.replace("-r /etc/os-release", f'-r "{self.root / "os-release"}"')
         source = source.replace('export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"',
@@ -167,6 +168,7 @@ class InstallerLifecycleTests(unittest.TestCase):
         for tool in ("dpkg", "uname", "flock", "uv"):
             directory = "/usr/local/bin" if tool == "uv" else "/usr/bin"
             source = source.replace(f"{directory}/{tool}", str(self.bin / tool))
+        source = source.replace("/usr/lib/cargo/bin/coreutils/uname", str(self.bin / "rust-uname"))
         if "trusted_installer_path()" in source:
             source = source.replace("/usr/bin/stat", str(self.bin / "stat"))
         source = source.replace("/usr/local/bin/just", str(self.bin / "just"))
@@ -433,14 +435,124 @@ class InstallerLifecycleTests(unittest.TestCase):
         self.assertEqual(result.stdout.count("Log: "), 1)
         self.assertEqual(result.stdout.count("[OK] Install v0.1.6 completed"), 1)
 
-    def test_raspberry_pi_os_lite_trixie_arm64_fixture_is_rejected_before_provisioning(self) -> None:
-        (self.root / "os-release").write_text('ID=debian\nVERSION_ID="13"\nVERSION_CODENAME=trixie\n')
-        result = self._run(self.installer, "--version", "0.1.6", "--config", str(self.config))
+    def _platform_fixture(self, os_id, version, codename, package_arch, kernel_arch, pi_stage=None):
+        (self.root / "os-release").write_text(
+            f'ID={os_id}\nVERSION_ID="{version}"\nVERSION_CODENAME=\'{codename}\'\n',
+        )
+        pi_issue = self.root / "rpi-issue"
+        if pi_stage is None:
+            pi_issue.unlink(missing_ok=True)
+        else:
+            pi_issue.write_text(
+                "Raspberry Pi reference 2026-04-21\n"
+                f"Generated using pi-gen, https://github.com/RPi-Distro/pi-gen, {'a' * 40}, {pi_stage}\n",
+            )
+        self._script("dpkg", f"print({package_arch!r})\n")
+        (self.bin / "uname").unlink(missing_ok=True)
+        self._script("uname", f"import sys\nprint('Linux' if '-s' in sys.argv else {kernel_arch!r})\n")
+        if os_id == "ubuntu" and version == "26.04":
+            (self.bin / "uname").rename(self.bin / "rust-uname")
+            (self.bin / "uname").symlink_to(self.bin / "rust-uname")
 
-        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("Ubuntu Server 24.04 is required", result.stderr)
+    def _run_platform_check(self, function):
+        return subprocess.run(
+            ["/bin/bash", "-p", "-ec", 'source "$1"; "$2"', "fixture", str(self.installer), function],
+            env=self.env, text=True, capture_output=True, timeout=30,
+        )
+
+    def _assert_no_platform_mutation(self):
+        self.assertFalse(any((self.root / "run/lock").iterdir()))
+        self.assertFalse(any(self.logs.iterdir()))
+        self.assertFalse(any(self.releases.iterdir()))
+        self.assertFalse(any(self.config_root.iterdir()))
         self.assertFalse((self.releases.parent / "current").is_symlink())
         self.assertFalse(Path(self.env["FIXTURE_LOG"]).exists())
+
+    def _assert_platform_rejected(self, message):
+        result = self._run(self.installer, "--version", "0.1.6", "--config", str(self.config))
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(message, result.stderr)
+        self._assert_no_platform_mutation()
+
+    def test_detects_every_target_and_gates_provisioning_separately(self):
+        for os_id, version, codename, pi_stage in (
+            ("ubuntu", "24.04", "noble", None),
+            ("ubuntu", "26.04", "resolute", None),
+            ("debian", "13", "trixie", None),
+            ("debian", "13", "trixie", "stage2"),
+        ):
+            for package, kernel in (("arm64", "aarch64"), ("amd64", "x86_64")):
+                with self.subTest(os_id=os_id, version=version, stage=pi_stage, arch=package):
+                    self._platform_fixture(os_id, version, codename, package, kernel, pi_stage)
+                    platform = f"{'raspberry-pi-os' if pi_stage else os_id} {version} {package}"
+                    if platform == "raspberry-pi-os 13 amd64":
+                        self._assert_platform_rejected(f"Unsupported platform: {platform}")
+                        continue
+                    observed = self._run_platform_check("detect_platform")
+                    self.assertEqual(observed.returncode, 0, observed.stderr)
+                    self.assertEqual(observed.stdout.strip(), platform)
+                    if platform == "ubuntu 24.04 arm64":
+                        baseline = self._run_platform_check("require_provisioning_platform")
+                        self.assertEqual(baseline.returncode, 0, baseline.stderr)
+                    else:
+                        self._assert_platform_rejected(f"Detected target platform {platform}. Provisioning")
+
+    def test_excluded_releases_editions_and_architectures_fail_before_mutation(self):
+        for os_id, version, codename, pi_stage, message in (
+            ("debian", "12", "bookworm", None, "Unsupported operating system: debian 12"),
+            ("debian", "12", "bookworm", "stage2", "Unsupported operating system: raspberry-pi-os 12"),
+            ("debian", "13", "trixie", "stage4", "raspberry-pi-os 13 (stage4)"),
+            ("debian", "13", "trixie", "stage5", "raspberry-pi-os 13 (stage5)"),
+            ("ubuntu", "22.04", "jammy", None, "Unsupported operating system: ubuntu 22.04"),
+            ("linuxmint", "22", "wilma", None, "Unsupported operating system: linuxmint 22"),
+        ):
+            for package, kernel in (("arm64", "aarch64"), ("amd64", "x86_64")):
+                with self.subTest(os_id=os_id, version=version, stage=pi_stage, arch=package):
+                    self._platform_fixture(os_id, version, codename, package, kernel, pi_stage)
+                    self._assert_platform_rejected(message)
+        for package, kernel, stage in (
+            ("armhf", "aarch64", "stage2"), ("armhf", "armv7l", None),
+            ("i386", "i686", None), ("riscv64", "riscv64", None),
+            ("arm64", "x86_64", None), ("amd64", "aarch64", None),
+        ):
+            with self.subTest(package=package, kernel=kernel):
+                self._platform_fixture("debian", "13", "trixie", package, kernel, stage)
+                self._assert_platform_rejected(f"packages={package}, kernel={kernel}")
+
+    def test_ambiguous_platform_metadata_is_rejected_and_never_executed(self):
+        release = self.root / "os-release"
+        marker = self.root / "executed-os-release"
+        for metadata, message in (
+            ('ID=ubuntu\nID=debian\nVERSION_ID="24.04"\n', "Ambiguous /etc/os-release identity"),
+            ('ID=ubuntu\n', "Missing ID or VERSION_ID"),
+            ('ID=ubuntu\nVERSION_ID="24.04"\nVERSION_CODENAME=trixie\n', "Cannot reconcile the release codename"),
+            (f'ID=$(touch "{marker}")\nVERSION_ID=24.04\n', "Invalid /etc/os-release identity"),
+        ):
+            with self.subTest(metadata=metadata):
+                release.write_text(metadata)
+                self._assert_platform_rejected(message)
+                self.assertFalse(marker.exists())
+        release.unlink()
+        self._assert_platform_rejected("Cannot read /etc/os-release")
+        self._platform_fixture("debian", "13", "trixie", "arm64", "aarch64", "stage2")
+        (self.root / "rpi-issue").write_text("Raspberry Pi reference\n")
+        self._assert_platform_rejected("Unrecognized Raspberry Pi OS build metadata")
+        self._platform_fixture("ubuntu", "24.04", "noble", "arm64", "aarch64", "stage2")
+        self._assert_platform_rejected("Cannot reconcile Raspberry Pi OS metadata")
+
+    def test_rejected_platform_does_not_create_runner_logs_or_lifecycle_lock(self):
+        self._platform_fixture("debian", "13", "trixie", "arm64", "aarch64")
+        runner = self.release_tree / "scripts/run-stage.sh"
+        for operation in ("bootstrap", "deploy", "apply-cockpit"):
+            with self.subTest(operation=operation):
+                flags = ["--lifecycle"] if operation == "apply-cockpit" else []
+                result = self._run(
+                    runner, operation, "false", str(self.release_tree / "ansible"),
+                    "--plan", "Bootstrap", *flags, "--run", "Bootstrap", "--", "false",
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Detected target platform debian 13 arm64. Provisioning", result.stderr)
+                self._assert_no_platform_mutation()
 
     def test_standalone_installer_ignores_path_and_rejects_unsafe_tools_before_running_them(self) -> None:
         marker = self.root / "unexpected-command"

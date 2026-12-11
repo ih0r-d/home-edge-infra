@@ -41,6 +41,15 @@ while (($#)); do
         *) usage ;;
     esac
 done
+
+if [[ "$lifecycle" == true || "$operation" == bootstrap || "$operation" == deploy ||
+    ( "$continuation" == true && "$log_override" == /var/log/home-pi-infra/* ) ]]; then
+    # shellcheck source=install.sh
+    source "${BASH_SOURCE[0]%/*}/../install.sh"
+    fail() { printf '[ERROR] %s\n' "$1" >&2; exit 1; }
+    require_provisioning_platform
+fi
+
 # The tagged legacy installer acquires FD 9 and delegates the final stages
 # to this verified target release. Keep old physical paths for its rollback
 # and for the absolute paths recorded in existing Python environments.
@@ -107,10 +116,7 @@ fi
 if [[ "$lifecycle" == true ]]; then
     [[ "$EUID" == 0 ]] || { printf '[ERROR] This operation requires root privileges.\n' >&2; exit 1; }
     release_root=$(cd -- "$project_root/.." && pwd -P)
-    # shellcheck source=install.sh
-    source "${BASH_SOURCE[0]%/*}/../install.sh"
     lock_stage=""
-    fail() { printf '[ERROR] %s\n' "$1" >&2; exit 1; }
     trap '[[ -z "$lock_stage" ]] || rm -f -- "$lock_stage"' EXIT
     lock_path=/run/lock/$PROJECT_SLUG-install.lock
     if [[ -L /opt/home-pi-infra/current || -e /opt/home-pi-infra/current ]]; then

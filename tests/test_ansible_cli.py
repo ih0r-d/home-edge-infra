@@ -59,6 +59,10 @@ class InstalledAnsibleCliTests(unittest.TestCase):
         runner.write_text(runner.read_text().replace('/var/log/home-edge-infra', str(self.logs))
                           .replace('[[ "$EUID" == 0 ]] || {', '[[ 0 == 0 ]] || {')
                           .replace('    acquire_lifecycle_lock "$lock_path"', '    : # Isolated lifecycle runner'))
+        installer = self.release / "install.sh"
+        installer.write_text(installer.read_text().replace(
+            "detect_platform() {", "detect_platform() {\n    printf 'ubuntu 24.04 arm64\\n'\n    return",
+        ))
         cli = self.release / "scripts/hei-cli.sh"
         cli.write_text(cli.read_text().replace('"$EUID" -ne 0', '${FIXTURE_UID:-0} -ne 0'))
         project = self.release / "scripts/project.sh"

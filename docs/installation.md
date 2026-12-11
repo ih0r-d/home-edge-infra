@@ -17,7 +17,11 @@ curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-edge-infra/v0.1.7/insta
   | sudo /bin/bash -p -s -- --version 0.1.7 --config "$HOME/config.yaml"
 ```
 
-The installer checks Ubuntu 24.04 ARM64, verifies the release archive against `SHA256SUMS`, prepares dependencies and runs the existing Ansible bootstrap and readiness playbooks. A successful message appears only after readiness passes and `/opt/home-edge-infra/current` is switched to the installed release.
+The installer in v0.1.7 checks Ubuntu 24.04 ARM64, verifies the release archive against `SHA256SUMS`, prepares dependencies and runs the existing Ansible bootstrap and readiness playbooks. A successful message appears only after readiness passes and `/opt/home-edge-infra/current` is switched to the installed release.
+
+The v0.2.0 platform check recognizes the seven combinations in the [approved matrix](ROADMAP.md#v020-platform-matrix). It reads the OS ID and release from `/etc/os-release` and requires the kernel architecture from `uname -m` to match the package architecture from `dpkg --print-architecture`. Official Raspberry Pi OS Lite 64-bit images use Debian release metadata and record the Lite build stage (`stage2`) in `/etc/rpi-issue`. [Raspberry Pi image build stages](https://github.com/RPi-Distro/pi-gen/blob/arm64/README.md#stage-anatomy)
+
+Provisioning is enabled only on Ubuntu 24.04 ARM64. The installer rejects other target combinations, excluded platforms and conflicting metadata before taking a lifecycle lock or preparing the host. Ansible runs the same check before validating the host configuration or running roles.
 
 To enroll a new Tailscale node automatically, provide a protected file containing a reusable or ephemeral Tailscale auth key:
 

@@ -41,14 +41,25 @@ class ComponentApplyTests(unittest.TestCase):
         bootstrap = self.ansible / "playbooks/bootstrap.yaml"
         bootstrap.write_text(bootstrap.read_text().replace("hosts: home_edge_infra", "hosts: localhost\n  connection: local").replace("become: true", "become: false"))
         tasks = self.ansible / "playbooks/tasks"
-        # Substitute the fact and configuration inputs. Keep the actual
-        # preflight assertion, bootstrap entry point and role-selection YAML.
-        preflight = tasks / "preflight.yaml"
-        preflight.write_text(preflight.read_text().replace("ansible.builtin.setup:", """ansible.builtin.set_fact:
-    ansible_facts:
-      distribution: "{{ fixture_distribution | default('Ubuntu') }}"
-      distribution_version: '24.04'
-      architecture: aarch64"""))
+        # Substitute host identity and configuration inputs while keeping the
+        # actual detector, preflight, bootstrap and role selection.
+        release = self.root / "os-release"
+        release.write_text('ID=ubuntu\nVERSION_ID="24.04"\n')
+        dpkg = self.root / "dpkg"
+        dpkg.write_text("#!/bin/sh\necho arm64\n")
+        dpkg.chmod(0o755)
+        uname = self.root / "uname"
+        uname.write_text('#!/bin/sh\nif [ "$1" = "-s" ]; then echo Linux; else echo aarch64; fi\n')
+        uname.chmod(0o755)
+        installer = (ROOT / "install.sh").read_text()
+        for host_path, fixture_file in (
+            ("/etc/os-release", release), ("/etc/rpi-issue", self.root / "rpi-issue"),
+            ("/usr/bin/dpkg", dpkg), ("/usr/bin/uname", uname),
+        ):
+            installer = installer.replace(host_path, str(fixture_file))
+        # The temporary parent directory is writable on the test host.
+        installer = installer.replace('[[ "$path" != / ]]', f'[[ "$path" != "{self.root}" ]]')
+        (self.root / "install.sh").write_text(installer)
         (tasks / "configuration.yaml").write_text(
             "---\n- name: Fixture configuration validation\n  ansible.builtin.assert:\n"
             "    that: fixture_config_valid | default(true) | bool\n"
@@ -74,10 +85,19 @@ class ComponentApplyTests(unittest.TestCase):
         self.assertEqual(skipped.returncode, 0, skipped.stdout + skipped.stderr)
         self.assertIn("skipping: [localhost]", skipped.stdout)
         self.assertNotIn('"msg": "fixture-cockpit"', skipped.stdout)
-        for extra in ('{"fixture_distribution":"Debian"}', '{"fixture_config_valid":false}'):
-            failure = self.play("playbooks/bootstrap.yaml", "--tags", "cockpit", "-e", defaults, "-e", extra)
-            self.assertNotEqual(failure.returncode, 0, failure.stdout)
-            self.assertNotIn("fixture-cockpit", failure.stdout)
+        invalid_config = self.play(
+            "playbooks/bootstrap.yaml", "--tags", "cockpit", "-e", defaults, "-e", '{"fixture_config_valid":false}',
+        )
+        self.assertNotEqual(invalid_config.returncode, 0, invalid_config.stdout)
+        self.assertNotIn("fixture-cockpit", invalid_config.stdout)
+
+        release.write_text('ID=debian\nVERSION_ID="13"\nVERSION_CODENAME=trixie\n')
+        for arguments in (("--tags", "cockpit"), ("--tags", "cockpit", "--check")):
+            rejected = self.play("playbooks/bootstrap.yaml", *arguments, "-e", defaults)
+            self.assertNotEqual(rejected.returncode, 0, rejected.stdout + rejected.stderr)
+            self.assertIn("Detected target platform debian 13 arm64. Provisioning", rejected.stdout)
+            self.assertNotIn("Fixture configuration validation", rejected.stdout)
+            self.assertNotIn("fixture-cockpit", rejected.stdout)
 
     def test_docker_storage_prerequisites_before_runtime_changes(self):
         self.ansible.mkdir()

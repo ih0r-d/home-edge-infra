@@ -1,15 +1,18 @@
 ---
-- name: Gather system facts
-  ansible.builtin.setup:
+- name: Validate operating system and architecture
+  ansible.builtin.command:
+    argv:
+      - /bin/bash
+      - -p
+      - -ec
+      - 'source "$1"; require_provisioning_platform'
+      - hei-platform
+      - "{{ playbook_dir }}/../../install.sh"
+    expand_argument_vars: false
+  changed_when: false
+  check_mode: false
   become: false
 
-- name: Validate operating system
-  ansible.builtin.assert:
-    that:
-      - ansible_facts['distribution'] == 'Ubuntu'
-      - ansible_facts['distribution_version'] == '24.04'
-      - ansible_facts['architecture'] == 'aarch64'
-    fail_msg: >-
-      Home Edge Infra requires Ubuntu 24.04 LTS ARM64.
-    success_msg: System requirements satisfied.
+- name: Gather system facts
+  ansible.builtin.setup:
   become: false

@@ -123,7 +123,7 @@ v0.3.0 includes a custom HEI SSH MOTD. v0.4.0 includes declarative Tailscale Ser
 
 [Issue #8](https://github.com/ih0r-d/home-edge-infra/issues/8) approved seven target OS and architecture combinations for HEI v0.2.0.
 
-The current verified HEI baseline is Ubuntu Server 24.04 LTS ARM64, with Raspberry Pi 5 as the reference hardware. The installer and Ansible preflight currently accept only Ubuntu 24.04 ARM64. The [acceptance checklist](acceptance.md) records the verification scope and pending full-system VM and physical Raspberry Pi acceptance.
+The current verified HEI baseline is Ubuntu Server 24.04 LTS ARM64, with Raspberry Pi 5 as the reference hardware. The installer and Ansible preflight recognize all seven target combinations and enable provisioning only on Ubuntu 24.04 ARM64. The [acceptance checklist](acceptance.md) records the verification scope and pending full-system VM and physical Raspberry Pi acceptance.
 
 | Operating system | ARM64 (`arm64`) | AMD64 (`amd64`) | Upstream lifecycle and official Docker Engine path |
 | --- | --- | --- | --- |
