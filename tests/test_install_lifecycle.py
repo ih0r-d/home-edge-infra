@@ -433,6 +433,15 @@ class InstallerLifecycleTests(unittest.TestCase):
         self.assertEqual(result.stdout.count("Log: "), 1)
         self.assertEqual(result.stdout.count("[OK] Install v0.1.6 completed"), 1)
 
+    def test_raspberry_pi_os_lite_trixie_arm64_fixture_is_rejected_before_provisioning(self) -> None:
+        (self.root / "os-release").write_text('ID=debian\nVERSION_ID="13"\nVERSION_CODENAME=trixie\n')
+        result = self._run(self.installer, "--version", "0.1.6", "--config", str(self.config))
+
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Ubuntu Server 24.04 is required", result.stderr)
+        self.assertFalse((self.releases.parent / "current").is_symlink())
+        self.assertFalse(Path(self.env["FIXTURE_LOG"]).exists())
+
     def test_standalone_installer_ignores_path_and_rejects_unsafe_tools_before_running_them(self) -> None:
         marker = self.root / "unexpected-command"
         untrusted = self.root / "untrusted"

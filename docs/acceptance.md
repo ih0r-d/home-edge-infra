@@ -31,6 +31,22 @@ Baseline already confirmed on Raspberry Pi 5: v0.1.3 installation, both updates 
 
 Automated tests cover command dispatch, activation recovery and firewall reconciliation in isolated fixtures. Full-system Ubuntu 24.04 ARM64 VM acceptance and physical Raspberry Pi acceptance remain separate and pending.
 
+## v0.2.0 CI coverage
+
+The `Validate` workflow runs on pushes to `main`, `develop` and `milestone/*`, and on pull requests targeting those branches. Automatic runs for `develop` use the two Ubuntu 24.04 jobs. Runs for `main` and `milestone/*` add the four extended jobs. To run all six on `develop`, select that branch in **Actions → Validate → Run workflow**. GitHub requires the workflow to exist on the default branch for manual dispatch.
+
+| Coverage | Environment | Checks |
+| --- | --- | --- |
+| Native | Ubuntu 24.04 AMD64 GitHub-hosted VM | `just validate` |
+| Native | Ubuntu 24.04 ARM64 GitHub-hosted VM | `just test` and `just check` |
+| Native, extended | Ubuntu 26.04 AMD64 and ARM64 GitHub-hosted VMs | `just test` and `just check` |
+| Container, extended | Debian 13 (`debian:trixie-slim`) on matching AMD64 and ARM64 Ubuntu 24.04 runners | `just test` and `just check` in the Debian user space with the runner's kernel |
+| Fixture | Simulated Raspberry Pi OS Lite 64-bit Trixie ARM64 inputs within `just test` | The current installer rejects the fixture before provisioning |
+
+Each job reports and verifies the observed OS ID, release version, kernel architecture and package architecture. The Debian jobs report both the Ubuntu host and the Debian container. All jobs run on native CPU architectures. The fixture supplies simulated inputs without booting a Raspberry Pi OS image.
+
+Ubuntu Server 24.04 LTS ARM64 remains the [current verified baseline](ROADMAP.md#v020-platform-matrix). CI checks cover automated tests and static validation. Full-system VM acceptance remains separate. Physical Raspberry Pi acceptance uses the checklist above to verify boot, network access, SSD handling and operation without the SSD.
+
 ## v0.1.7 physical acceptance
 
 - [ ] After publication, run `sudo hei update 0.1.7` and verify `hei --version`, native Just and completion.
