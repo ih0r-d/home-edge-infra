@@ -111,10 +111,27 @@
 | 0.9.0 | Stabilization |
 | 1.0.0 | Stable Release |
 
-v0.2.0 targets Ubuntu Server, Debian and Raspberry Pi OS Lite 64-bit on ARM64 and AMD64. It will need automatic platform detection and hardware-independent infrastructure. Exact supported distribution releases are a v0.2.0 planning decision.
+v0.2.0 requires automatic platform detection and hardware-independent infrastructure. See the [approved platform matrix](#v020-platform-matrix).
 
 v0.1.6 retains the Raspberry Pi 5 and Ubuntu Server 24.04 LTS ARM64 baseline. See the [hardware checklist](acceptance.md) for confirmed and pending acceptance.
 
 v0.1.7 preserves the upgrade path v0.1.5 → v0.1.6 → v0.1.7. Release rollback requires a verified source and target pair. No historical target is eligible from v0.1.7. Automated validation, full-system Ubuntu VM acceptance and physical Pi acceptance are tracked separately in [acceptance](acceptance.md).
 
 v0.3.0 includes a custom HEI SSH MOTD. v0.4.0 includes declarative Tailscale Serve integration.
+
+## v0.2.0 platform matrix
+
+[Issue #8](https://github.com/ih0r-d/home-edge-infra/issues/8) approved seven target OS and architecture combinations for HEI v0.2.0.
+
+The current verified HEI baseline is Ubuntu Server 24.04 LTS ARM64, with Raspberry Pi 5 as the reference hardware. The installer and Ansible preflight currently accept only Ubuntu 24.04 ARM64. The [acceptance checklist](acceptance.md) records the verification scope and pending full-system VM and physical Raspberry Pi acceptance.
+
+| Operating system | ARM64 (`arm64`) | AMD64 (`amd64`) | Upstream lifecycle and official Docker Engine path |
+| --- | --- | --- | --- |
+| Ubuntu Server 24.04 LTS (Noble) | Target, current verified baseline | Target | Standard security maintenance through May 2029. Docker's Ubuntu APT repository supports both architectures. [Canonical](https://ubuntu.com/about/release-cycle) · [Docker](https://docs.docker.com/engine/install/ubuntu/) |
+| Ubuntu Server 26.04 LTS (Resolute) | Target | Target | Standard security maintenance through May 2031. Docker's Ubuntu APT repository supports both architectures. [Canonical](https://ubuntu.com/about/release-cycle) · [Docker](https://docs.docker.com/engine/install/ubuntu/) |
+| Debian 13 (Trixie) | Target | Target | Stable, with full support through 2028-08-09 and LTS through 2030-06-30. LTS architectures are still to be determined. Docker's Debian APT repository supports both architectures. [Debian releases](https://www.debian.org/releases/) · [Debian LTS](https://wiki.debian.org/LTS) · [Docker](https://docs.docker.com/engine/install/debian/) |
+| Raspberry Pi OS Lite 64-bit (Trixie) | Target | Excluded | Raspberry Pi provides full package updates while Trixie is Debian stable. No official AMD64 Lite image is available. Docker directs ARM64 users to its official Debian `arm64` packages. [Images](https://www.raspberrypi.com/software/operating-systems/) · [Support policy](https://www.raspberrypi.com/for-industry/software-support/) · [Docker](https://docs.docker.com/engine/install/raspberry-pi-os/) |
+| Debian 12 (Bookworm) | Excluded | Excluded | Oldstable under LTS through 2028-06-30 on both architectures. Docker still supports both. HEI v0.2.0 targets Debian 13. [Debian](https://www.debian.org/releases/bookworm/) · [Docker](https://docs.docker.com/engine/install/debian/) |
+| Raspberry Pi OS Lite 64-bit (Bookworm, Legacy) | Excluded | Excluded | Raspberry Pi patches significant vulnerabilities with known exploits while Debian LTS applies. Docker documents the Debian `arm64` package path, and there is no official AMD64 Lite image. HEI v0.2.0 targets the current Trixie release. [Images](https://www.raspberrypi.com/software/operating-systems/) · [Support policy](https://www.raspberrypi.com/for-industry/software-support/) · [Docker](https://docs.docker.com/engine/install/raspberry-pi-os/) |
+
+All 32-bit platforms, architectures other than ARM64 and AMD64, other distributions and releases, and Raspberry Pi OS Desktop and Full editions are outside the v0.2.0 matrix. Docker Engine 28 was the last major version to ship packages for 32-bit Raspberry Pi OS. [Docker](https://docs.docker.com/engine/install/raspberry-pi-os/)

@@ -35,10 +35,27 @@
 | 0.9.0 | Стабілізація |
 | 1.0.0 | Стабільний випуск |
 
-Заплановані цілі v0.2.0: Ubuntu Server, Debian, Raspberry Pi OS Lite 64-bit, ARM64 і AMD64. Передбачено автоматичне визначення платформи та незалежність інфраструктури від моделі пристрою. Конкретні версії дистрибутивів визначатимуться під час планування v0.2.0.
+Для v0.2.0 передбачено автоматичне визначення платформи та незалежність інфраструктури від моделі пристрою. Див. [затверджену матрицю платформ](#матриця-платформ-v020).
 
 Базова платформа v0.1.6 залишається Raspberry Pi 5 з Ubuntu Server 24.04 LTS ARM64. Підтверджені результати й відкриті перевірки наведено в [списку приймання](acceptance.uk.md).
 
 v0.1.7 зберігає шлях оновлення v0.1.5 → v0.1.6 → v0.1.7. Для відкату потрібна перевірена пара релізів. Для v0.1.7 допустимих історичних цілей немає. Автоматизовані перевірки, приймання в Ubuntu VM і на фізичному Raspberry Pi обліковуються окремо в [списку приймання](acceptance.uk.md).
 
 До v0.3.0 віднесено власний HEI SSH MOTD, до v0.4.0 — декларативну інтеграцію Tailscale Serve.
+
+## Матриця платформ v0.2.0
+
+У межах [issue #8](https://github.com/ih0r-d/home-edge-infra/issues/8) затверджено сім цільових комбінацій ОС та архітектури для HEI v0.2.0.
+
+Поточна перевірена базова платформа HEI — Ubuntu Server 24.04 LTS ARM64. Еталонний пристрій — Raspberry Pi 5. Інсталятор і попередня перевірка Ansible наразі допускають лише Ubuntu 24.04 ARM64. У [списку приймання](acceptance.uk.md) зафіксовано обсяг перевірок і незавершене повносистемне приймання у віртуальній машині та на фізичному Raspberry Pi.
+
+| Операційна система | ARM64 (`arm64`) | AMD64 (`amd64`) | Життєвий цикл і офіційний спосіб встановлення Docker Engine |
+| --- | --- | --- | --- |
+| Ubuntu Server 24.04 LTS (Noble) | Цільова, поточна перевірена базова платформа | Цільова | Стандартні оновлення безпеки до травня 2029 року. Репозиторій Docker APT для Ubuntu підтримує обидві архітектури. [Canonical](https://ubuntu.com/about/release-cycle) · [Docker](https://docs.docker.com/engine/install/ubuntu/) |
+| Ubuntu Server 26.04 LTS (Resolute) | Цільова | Цільова | Стандартні оновлення безпеки до травня 2031 року. Репозиторій Docker APT для Ubuntu підтримує обидві архітектури. [Canonical](https://ubuntu.com/about/release-cycle) · [Docker](https://docs.docker.com/engine/install/ubuntu/) |
+| Debian 13 (Trixie) | Цільова | Цільова | Стабільний випуск із повною підтримкою до 2028-08-09 та LTS до 2030-06-30. Архітектури для LTS ще визначають. Репозиторій Docker APT для Debian підтримує обидві архітектури. [Випуски Debian](https://www.debian.org/releases/) · [Debian LTS](https://wiki.debian.org/LTS) · [Docker](https://docs.docker.com/engine/install/debian/) |
+| Raspberry Pi OS Lite 64-bit (Trixie) | Цільова | Виключено | Raspberry Pi надає повний набір оновлень пакетів, поки Trixie є стабільним випуском Debian. Офіційного образу Lite для AMD64 немає. Для ARM64 Docker вказує використовувати офіційні пакети Debian `arm64`. [Образи](https://www.raspberrypi.com/software/operating-systems/) · [Політика підтримки](https://www.raspberrypi.com/for-industry/software-support/) · [Docker](https://docs.docker.com/engine/install/raspberry-pi-os/) |
+| Debian 12 (Bookworm) | Виключено | Виключено | Попередній стабільний випуск (oldstable) із LTS до 2028-06-30 для обох архітектур. Docker досі підтримує обидві. Для HEI v0.2.0 обрано Debian 13. [Debian](https://www.debian.org/releases/bookworm/) · [Docker](https://docs.docker.com/engine/install/debian/) |
+| Raspberry Pi OS Lite 64-bit (Bookworm, Legacy) | Виключено | Виключено | Raspberry Pi виправляє значні вразливості з відомими експлойтами, поки діє Debian LTS. Docker документує встановлення пакетів Debian `arm64`. Офіційного образу Lite для AMD64 немає. Для HEI v0.2.0 обрано поточний випуск Trixie. [Образи](https://www.raspberrypi.com/software/operating-systems/) · [Політика підтримки](https://www.raspberrypi.com/for-industry/software-support/) · [Docker](https://docs.docker.com/engine/install/raspberry-pi-os/) |
+
+Поза матрицею v0.2.0 залишаються всі 32-бітні платформи, архітектури поза ARM64 і AMD64, інші дистрибутиви й випуски, а також редакції Raspberry Pi OS Desktop і Full. Docker Engine 28 був останньою основною версією з пакетами для 32-бітної Raspberry Pi OS. [Docker](https://docs.docker.com/engine/install/raspberry-pi-os/)
