@@ -57,14 +57,19 @@ class ComponentApplyTests(unittest.TestCase):
         uname = self.root / "uname"
         uname.write_text('#!/bin/sh\nif [ "$1" = "-s" ]; then echo Linux; else echo aarch64; fi\n')
         uname.chmod(0o755)
-        installer = (ROOT / "install.sh").read_text()
+        (self.root / "scripts").mkdir()
+        for name in ("project.sh", "run-stage.sh"):
+            shutil.copy2(ROOT / "scripts" / name, self.root / "scripts")
+        shutil.copytree(ROOT / "installer", self.root / "installer")
+        platform = (self.root / "installer/platform.sh").read_text()
         for host_path, fixture_file in (
             ("/etc/os-release", release), ("/etc/rpi-issue", self.root / "rpi-issue"),
             ("/usr/bin/dpkg", dpkg), ("/usr/bin/uname", uname),
         ):
-            installer = installer.replace(host_path, str(fixture_file))
+            platform = platform.replace(host_path, str(fixture_file))
         # The temporary parent directory is writable on the test host.
-        installer = installer.replace('[[ "$path" != / ]]', f'[[ "$path" != "{self.root}" ]]')
+        (self.root / "installer/platform.sh").write_text(platform)
+        installer = (ROOT / "install.sh").read_text().replace('root=${3:-/}', f'root=${{3:-{self.root}}}')
         (self.root / "install.sh").write_text(installer)
         (tasks / "configuration.yaml").write_text(
             "---\n- name: Fixture configuration validation\n  ansible.builtin.assert:\n"

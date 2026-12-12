@@ -4,10 +4,8 @@
     argv:
       - /bin/bash
       - -p
-      - -ec
-      - 'source "$1"; require_provisioning_platform'
-      - hei-platform
-      - "{{ playbook_dir }}/../../install.sh"
+      - "{{ playbook_dir }}/../../scripts/run-stage.sh"
+      - --check-platform
     expand_argument_vars: false
   changed_when: false
   check_mode: false

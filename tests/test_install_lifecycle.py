@@ -113,6 +113,9 @@ class InstallerLifecycleTests(unittest.TestCase):
         (self.release_tree / "scripts/update.sh").write_text(
             self._fake_host_paths((ROOT / "scripts/update.sh").read_text()),
         )
+        (self.release_tree / "installer").mkdir()
+        for source in (ROOT / "installer").glob("*.sh"):
+            (self.release_tree / "installer" / source.name).write_text(self._fake_host_paths(source.read_text()))
         (self.release_tree / "install.sh").write_text(self._fake_host_paths((ROOT / "install.sh").read_text()))
         (self.release_tree / "scripts/run-stage.sh").chmod(0o755)
         (self.release_tree / "scripts/validate-config.py").write_text(
@@ -164,14 +167,19 @@ class InstallerLifecycleTests(unittest.TestCase):
                                 '    [[ "$inherited_setting" == FIXTURE_* || "$inherited_setting" == TMPDIR '
                                 '|| "$inherited_setting" == CI ]] || export -n "${inherited_setting:?}"')
         source = source.replace('unset BASH_ENV ENV CDPATH GLOBIGNORE TMPDIR', 'unset BASH_ENV ENV CDPATH GLOBIGNORE')
-        source = source.replace('[[ "$path" != / ]]', f'[[ "$path" != "{self.root}" ]]')
+        source = source.replace('[[ "$path" != /', f'[[ "$path" != "{self.root}"')
+        source = source.replace('root=${3:-/}', f'root=${{3:-{self.root}}}')
+        source = source.replace('module_root=/', f'module_root="{self.root}"')
+        source = source.replace("read_os_release /etc/os-release", f'read_os_release "{self.root / "os-release"}"')
+        source = source.replace("-e /etc/rpi-issue", f'-e "{self.root / "rpi-issue"}"')
+        source = source.replace("-L /etc/rpi-issue", f'-L "{self.root / "rpi-issue"}"')
         source = source.replace("/usr/bin/python3 -I", f'"{sys.executable}" -I')
-        for tool in ("dpkg", "uname", "flock", "uv"):
+        for tool in ("dpkg", "uname", "flock", "uv", "curl"):
             directory = "/usr/local/bin" if tool == "uv" else "/usr/bin"
             source = source.replace(f"{directory}/{tool}", str(self.bin / tool))
         source = source.replace("UV_INSTALL_DIR=/usr/local/bin", f'UV_INSTALL_DIR="{self.bin}"')
         source = source.replace("/usr/lib/cargo/bin/coreutils/uname", str(self.bin / "rust-uname"))
-        if "trusted_installer_path()" in source:
+        if "trusted_installer_path()" in source or "hei_installer_library_is_trusted()" in source or "project_library_is_trusted()" in source:
             source = source.replace("/usr/bin/stat", str(self.bin / "stat"))
         source = source.replace("/usr/local/bin/just", str(self.bin / "just"))
         source = source.replace("/usr/local/libexec/home-pi-infra/just-native",
@@ -451,13 +459,18 @@ class InstallerLifecycleTests(unittest.TestCase):
     def _assert_pointer(self, version: str) -> None:
         self.assertEqual((self.root / "opt/home-edge-infra/current").resolve().name, version)
 
-    def _local_artifact(self, name, identity, *, commit=None, ancestors=(), metadata=None):
+    def _local_artifact(self, name, identity, *, commit=None, ancestors=(), metadata=None, revision=None):
         directory = self.root / name
         directory.mkdir()
         prefix = f"home-edge-infra-{identity}"
         archive = directory / f"{prefix}.tar.gz"
         self._make_release_tree("0.1.7" if commit else identity)
         self._enable_fixture_activation()
+        if revision:
+            for path in ("install.sh", "scripts/project.sh", "scripts/run-stage.sh"):
+                tagged = subprocess.check_output(["git", "show", f"{revision}:{path}"], cwd=ROOT, text=True)
+                (self.release_tree / path).write_text(self._fake_host_paths(tagged))
+            shutil.rmtree(self.release_tree / "installer")
         if commit:
             lines = metadata or ("1", identity.split("-")[0], "0.1.7", commit, *ancestors)
             (self.release_tree / ".hei-snapshot").write_text("\n".join(lines) + "\n")
@@ -720,6 +733,7 @@ class InstallerLifecycleTests(unittest.TestCase):
         repo = self.release_tree
         shutil.copy(ROOT / ".gitattributes", repo)
         shutil.copy(ROOT / ".gitignore", repo)
+        shutil.copytree(ROOT / "tooling", repo / "tooling", ignore=shutil.ignore_patterns("__pycache__"))
 
         def git(*arguments):
             return subprocess.check_output(
@@ -766,6 +780,9 @@ class InstallerLifecycleTests(unittest.TestCase):
         )
         self.assertEqual(installed.returncode, 0, installed.stdout + installed.stderr)
         self.assertEqual(physical_pointer.resolve(), active.parent / identity)
+        self.assertTrue((physical_pointer / "installer/main.sh").is_file())
+        self.assertFalse((physical_pointer / "tooling").exists())
+        self.assertEqual(self._run(physical_pointer / "install.sh", "--recover").returncode, 0)
         self.assertEqual(canonical_pointer.resolve(), physical_pointer.resolve())
         self.assertEqual(canonical_pointer.lstat().st_ino, canonical_inode)
         self.assertEqual(legacy_lock.stat().st_ino, lock_inode)
@@ -774,6 +791,123 @@ class InstallerLifecycleTests(unittest.TestCase):
         self.assertEqual(version.returncode, 0, version.stdout + version.stderr)
         self.assertIn(f"Active installed version: {identity}", version.stdout)
         self.assertIn(f"Snapshot commit: {commit}", version.stdout)
+
+    def test_piped_bootstrap_verifies_before_running_release_code(self):
+        marker = self.root / "release-code-ran"
+        entry = self.release_tree / "installer/main.sh"
+        entry.write_text(f"touch '{marker}'\n" + entry.read_text())
+        arguments = ["/bin/bash", "-p", "-s", "--", "--version", "0.1.6", "--config", str(self.config)]
+
+        def install(**settings):
+            return subprocess.run(
+                arguments, input=self.installer.read_text(), env={**self.env, **settings},
+                text=True, capture_output=True, timeout=30,
+            )
+
+        rejected = install(FIXTURE_BAD_SUM="1")
+        self.assertNotEqual(rejected.returncode, 0, rejected.stdout)
+        self.assertIn("release checksum verification failed", rejected.stderr)
+        self.assertFalse(marker.exists())
+        self._assert_no_platform_mutation()
+
+        installed = install(FIXTURE_BASE_TOOLS_INSTALLED="1")
+        self.assertEqual(installed.returncode, 0, installed.stdout + installed.stderr)
+        self.assertTrue(marker.exists())
+        self._assert_pointer("0.1.6")
+
+    def test_invalid_snapshot_is_rejected_before_running_installer_modules(self):
+        identity = "0.2.0-snapshot.gaaaaaaaaaaaa"
+        arc = self._local_artifact("mismatched-snapshot", identity, commit="b" * 40)
+        self._platform_fixture("debian", "13", "trixie", "arm64", "aarch64")
+        result = self._install_local(identity, arc)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("snapshot archive metadata does not match", result.stderr)
+        self.assertNotIn("Detected target platform", result.stderr)
+        self._assert_no_platform_mutation()
+
+    def test_cancellation_reaps_standalone_download_and_removes_its_workspace(self):
+        started = self.root / "download-started"
+        self._script(
+            "curl",
+            "import os, pathlib, sys, time\n"
+            "output = pathlib.Path(sys.argv[sys.argv.index('--output') + 1])\n"
+            "output.write_bytes(b'partial archive')\n"
+            f"marker = pathlib.Path({str(started)!r})\n"
+            "pending = marker.with_suffix('.pending')\n"
+            "pending.write_text(f'{os.getpid()}\\n{output.parent}')\n"
+            "pending.replace(marker)\n"
+            "time.sleep(90)\n",
+        )
+        process = subprocess.Popen(
+            ["/bin/bash", "-p", str(self.installer), "--version", "0.1.6", "--config", str(self.config)],
+            env=self.env, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
+        )
+        worker = None
+        try:
+            deadline = time.monotonic() + 8
+            while not started.exists() and process.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.025)
+            self.assertTrue(started.is_file())
+            pid, workspace = started.read_text().splitlines()
+            worker = int(pid)
+            process.send_signal(signal.SIGTERM)
+            stdout, stderr = process.communicate(timeout=5)
+            self.assertEqual(process.returncode, 143, stdout + stderr)
+            with self.assertRaises(ProcessLookupError):
+                os.kill(worker, 0)
+            worker = None
+            self.assertFalse(Path(workspace).exists())
+        finally:
+            if worker is not None:
+                try:
+                    os.kill(worker, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            if process.poll() is None:
+                process.kill()
+            process.communicate(timeout=5)
+
+    def test_standalone_recovery_before_first_activation_stays_offline(self):
+        root = self.releases.parent
+        target = self.releases / "0.1.7"
+        self._make_release_tree("0.1.7")
+        shutil.copytree(self.release_tree, target)
+        (target / ".release.sha256").write_text("b" * 64 + "\n")
+        lock = self.root / "run/lock/home-edge-infra-install.lock"
+        lock.touch(mode=0o600)
+        journal = root / ".hei-activation"
+        preparing = root / ".hei-activation.preparing"
+        with lock.open() as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            busy = self._run(self.installer, "--recover")
+        self.assertIn("another Home Edge Infra lifecycle operation is running", busy.stderr)
+        self.assertFalse(preparing.exists())
+        preparing.mkdir(mode=0o700)
+        with lock.open() as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            busy = self._run(self.installer, "--recover")
+        self.assertIn("another Home Edge Infra lifecycle operation is running", busy.stderr)
+        self.assertTrue(preparing.is_dir())
+        recovered = self._run(self.installer, "--recover")
+        self.assertEqual(recovered.returncode, 0, recovered.stdout + recovered.stderr)
+        self.assertFalse(preparing.exists())
+
+        prepare = subprocess.run(
+            ["/bin/bash", "-c", 'exec 9<"$1"; shift; flock -n 9 && exec "$@"', "_", str(lock),
+             sys.executable, "-I", str(target / "scripts/hei-activation.py"), "prepare", str(root), str(target)],
+            env=self.env, text=True, capture_output=True, timeout=10,
+        )
+        self.assertEqual(prepare.returncode, 0, prepare.stdout + prepare.stderr)
+        self.assertTrue(journal.is_dir())
+        (target / "install.sh").unlink()
+        installed = self.bin / "hei"
+        installed.write_text("# Managed by Home Edge Infra\ninterrupted first activation\n")
+        recovered = self._run(self.installer, "--recover")
+        self.assertEqual(recovered.returncode, 0, recovered.stdout + recovered.stderr)
+        self.assertFalse(installed.exists())
+        self.assertFalse(journal.exists())
+        self.assertFalse((root / "current").is_symlink())
+        self.assertFalse(Path(self.env["FIXTURE_LOG"]).exists())
 
     def test_fresh_install_preserves_data_and_creates_protected_log(self) -> None:
         result = self._run(self.installer, "--version", "0.1.6", "--config", str(self.config))
@@ -811,7 +945,8 @@ class InstallerLifecycleTests(unittest.TestCase):
 
     def _run_platform_check(self, function):
         return subprocess.run(
-            ["/bin/bash", "-p", "-ec", 'source "$1"; "$2"', "fixture", str(self.installer), function],
+            ["/bin/bash", "-p", "-ec", 'source "$1/trust.sh"; source "$1/platform.sh"; "$2"',
+             "fixture", str(self.release_tree / "installer"), function],
             env=self.env, text=True, capture_output=True, timeout=30,
         )
 
@@ -821,7 +956,10 @@ class InstallerLifecycleTests(unittest.TestCase):
         self.assertFalse(any(self.releases.iterdir()))
         self.assertFalse(any(self.config_root.iterdir()))
         self.assertFalse((self.releases.parent / "current").is_symlink())
-        self.assertFalse(Path(self.env["FIXTURE_LOG"]).exists())
+        trace = Path(self.env["FIXTURE_LOG"])
+        if trace.exists():
+            for command in trace.read_text().splitlines():
+                self.assertTrue(command.startswith("curl https://github.com/ih0r-d/home-edge-infra/releases/download/"), command)
 
     def _assert_platform_rejected(self, message):
         result = self._run(self.installer, "--version", "0.1.6", "--config", str(self.config))
@@ -908,6 +1046,30 @@ class InstallerLifecycleTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("Detected target platform debian 13 arm64. Provisioning", result.stderr)
                 self._assert_no_platform_mutation()
+
+    def test_native_paths_refuse_unsafe_installer_modules(self):
+        active = self._seed_active_release("0.1.7")
+        runner = active / "scripts/run-stage.sh"
+        for name in ("scripts/project.sh", "install.sh", "installer/platform.sh"):
+            expected = "unsafe project metadata" if name == "scripts/project.sh" else "unsafe installer modules"
+            with self.subTest(module=name):
+                (active / name).chmod(0o666)
+                for result in (
+                    self._run(runner, "bootstrap", "false", str(active / "ansible"),
+                              "--plan", "Bootstrap", "--run", "Bootstrap", "--", "true"),
+                    self._run(runner, "--check-platform"),
+                ):
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertIn(expected, result.stderr)
+                (active / name).chmod(0o644)
+        project = active / "scripts/project.sh"
+        saved = project.with_suffix(".saved")
+        project.rename(saved)
+        project.symlink_to(saved)
+        result = self._run(runner, "--check-platform")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("unsafe project metadata", result.stderr)
+        self.assertFalse(any(self.logs.iterdir()))
 
     def test_standalone_installer_ignores_path_and_rejects_unsafe_tools_before_running_them(self) -> None:
         marker = self.root / "unexpected-command"
@@ -1036,6 +1198,15 @@ class InstallerLifecycleTests(unittest.TestCase):
         self.assertEqual((record / "manifest").read_bytes(), manifest)
         self.assertEqual(installed.read_text(), original)
         backup.write_bytes(original_backup)
+        old_entry = old / "installer/main.sh"
+        old_entry.chmod(0o666)
+        write_interface()
+        assert_status(self._run(self.installer, "--recover"))
+        self.assertFalse(record.exists())
+        self.assertEqual(installed.read_text(), original)
+        old_entry.chmod(0o644)
+        assert_status(invoke("prepare"))
+        manifest = (record / "manifest").read_bytes()
         write_interface()
         assert_status(invoke("commit", "before-commit"), -signal.SIGKILL)
         self.assertEqual((root / "current").resolve(), old)
@@ -1460,6 +1631,48 @@ class InstallerLifecycleTests(unittest.TestCase):
         self.assertEqual((self.config_root / "config.yaml").read_text(), self.config.read_text())
         self.assertEqual(self.data.read_text(), "persistent application data\n")
 
+    def test_historical_snapshot_uses_the_installer_from_its_revision(self):
+        identity = "0.2.0-snapshot.gaaaaaaaaaaaa"
+        artifact = self._local_artifact("historical-snapshot", identity, commit="a" * 40, revision="3c82ffa")
+        # An archive without the modular entry point needs its own installer.
+        unsupported = self._install_local(identity, artifact)
+        self.assertIn("requires its corresponding historical installer", unsupported.stderr)
+        self.assertFalse((self.releases / identity).exists())
+
+        installer = artifact / "install.sh"
+        shutil.copy2(self.release_tree / "install.sh", installer)
+        installed = self._run(
+            installer, "--version", identity, "--config", str(self.config), "--release-dir", str(artifact),
+            env={"FIXTURE_REAL_ARCHIVE": "1", "FIXTURE_BASE_TOOLS_INSTALLED": "1", "FIXTURE_MANAGE_HEI": "1"},
+        )
+        self.assertEqual(installed.returncode, 0, installed.stdout + installed.stderr)
+        self._assert_pointer(identity)
+        self.assertNotIn("curl ", Path(self.env["FIXTURE_LOG"]).read_text())
+
+        self._make_release_tree("0.2.0")
+        self._enable_fixture_activation()
+        final = self._run(self.installer, "--version", "0.2.0", "--config", str(self.config),
+                          env={"FIXTURE_TARGET_VERSION": "0.2.0", "FIXTURE_MANAGE_HEI": "1"})
+        self.assertEqual(final.returncode, 0, final.stdout + final.stderr)
+        self._assert_pointer("0.2.0")
+
+    def test_update_from_tagged_v017_to_modular_release(self):
+        old = self._seed_active_release("0.1.7")
+        for path in ("install.sh", "scripts/project.sh", "scripts/update.sh"):
+            tagged = subprocess.check_output(["git", "show", f"v0.1.7:{path}"], cwd=ROOT, text=True)
+            (old / path).write_text(self._fake_host_paths(tagged))
+        shutil.rmtree(old / "installer")
+        managed_config = self.config_root / "config.yaml"
+        shutil.copy2(self.config, managed_config)
+        self._make_release_tree("0.2.0")
+        self._enable_fixture_activation()
+        installed = self._run(old / "scripts/update.sh", "update", "0.2.0",
+                              env={"FIXTURE_TARGET_VERSION": "0.2.0", "FIXTURE_MANAGE_HEI": "1"})
+        self.assertEqual(installed.returncode, 0, installed.stdout + installed.stderr)
+        self._assert_pointer("0.2.0")
+        self.assertTrue((self.releases / "0.2.0/installer/main.sh").is_file())
+        self.assertEqual(managed_config.read_bytes(), self.config.read_bytes())
+
     def test_rollback_reuses_installed_release(self) -> None:
         active = self._seed_active_release("0.1.8")
         self._make_release_tree("0.1.7")
@@ -1469,10 +1682,12 @@ class InstallerLifecycleTests(unittest.TestCase):
         ansible = previous / ".venv/bin/ansible-playbook"
         ansible.parent.mkdir(parents=True)
         ansible.touch(mode=0o755)
-        policy = (ROOT / "install.sh").read_text().replace(
+        policy_path = active / "installer/lifecycle.sh"
+        policy = policy_path.read_text().replace(
             'case "$1:$2" in', 'case "$1:$2" in\n        0.1.8:0.1.7) return 0 ;;',
         )
-        installer = self._prepare_installer(policy, "approved-rollback.sh")
+        policy_path.write_text(policy)
+        installer = self.installer
         config = self.config_root / "config.yaml"
         config.write_text(self.config.read_text())
         args = ("--version", "0.1.7", "--config", str(config),
@@ -1656,7 +1871,11 @@ class InstallerLifecycleTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("the existing Just command has a different version and was preserved", result.stderr)
         self.assertEqual(just.read_bytes(), original_just)
-        self.assertFalse(Path(self.env["FIXTURE_LOG"]).exists())
+        self.assertEqual(
+            Path(self.env["FIXTURE_LOG"]).read_text().splitlines(),
+            ["curl https://github.com/ih0r-d/home-edge-infra/releases/download/v0.1.6/" + name
+             for name in ("home-edge-infra-0.1.6.tar.gz", "SHA256SUMS.edge")],
+        )
         self.assertFalse(any(self.releases.iterdir()))
 
     def test_doctor_distinguishes_invalid_configuration_paths_without_repair(self) -> None:

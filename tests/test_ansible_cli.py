@@ -27,7 +27,7 @@ class InstalledAnsibleCliTests(unittest.TestCase):
         self.release.mkdir(parents=True)
         self.active = self.root / "current"
         self.active.symlink_to(self.release)
-        for subdirectory in ("just", "scripts"):
+        for subdirectory in ("just", "scripts", "installer"):
             shutil.copytree(ROOT / subdirectory, self.release / subdirectory)
         ansible = self.release / "ansible"
         (ansible / "playbooks").mkdir(parents=True)
@@ -59,7 +59,7 @@ class InstalledAnsibleCliTests(unittest.TestCase):
         runner.write_text(runner.read_text().replace('/var/log/home-edge-infra', str(self.logs))
                           .replace('[[ "$EUID" == 0 ]] || {', '[[ 0 == 0 ]] || {')
                           .replace('    acquire_lifecycle_lock "$lock_path"', '    : # Isolated lifecycle runner'))
-        installer = self.release / "install.sh"
+        installer = self.release / "installer/platform.sh"
         installer.write_text(installer.read_text().replace(
             "detect_platform() {", "detect_platform() {\n    printf 'ubuntu 24.04 arm64\\n'\n    return",
         ))
@@ -67,7 +67,16 @@ class InstalledAnsibleCliTests(unittest.TestCase):
         cli.write_text(cli.read_text().replace('"$EUID" -ne 0', '${FIXTURE_UID:-0} -ne 0'))
         project = self.release / "scripts/project.sh"
         project.write_text(project.read_text().replace('/opt/$PROJECT_SLUG', str(self.root))
-                           .replace('/var/log/$PROJECT_SLUG', str(self.logs)))
+                           .replace('/var/log/$PROJECT_SLUG', str(self.logs))
+                           .replace('[[ "$path" != / ]]', f'[[ "$path" != "{self.root}" ]]'))
+        bootstrap = self.release / "install.sh"
+        bootstrap.write_text(bootstrap.read_text().replace('root=${3:-/}', f'root=${{3:-{self.root}}}'))
+        for library in (project, bootstrap):
+            library.write_text(library.read_text()
+                               .replace('[[ "$owner" == 0 ]]', f'[[ "$owner" == {os.geteuid()} ]]')
+                               .replace("/usr/bin/stat -c '%u %a' -- \"$path\"",
+                                        "/usr/bin/stat -c '%u %a' -- \"$path\" 2>/dev/null || "
+                                        "/usr/bin/stat -f '%u %Lp' -- \"$path\""))
         uv = self.bin / "uv"
         uv.write_text(
             f'#!/bin/bash\nshift 4\nexec "{ANSIBLE}" "$@" '

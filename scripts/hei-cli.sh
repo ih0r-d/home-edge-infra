@@ -140,9 +140,9 @@ hei_complete() {
         case "$command" in
             update) return 0 ;;
             rollback)
-                hei_trusted_path "$release/install.sh" file || return 0
-                # shellcheck source=install.sh
-                source "$release/install.sh"
+                hei_trusted_path "$release/installer/lifecycle.sh" file || return 0
+                # shellcheck source=installer/lifecycle.sh
+                source "$release/installer/lifecycle.sh"
                 active_version=$(hei_version)
                 for path in "$releases"/*; do
                     [[ -d "$path" && ! -L "$path" ]] || continue

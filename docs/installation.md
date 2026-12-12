@@ -50,6 +50,8 @@ Build from a committed revision that includes snapshot support. The checkout mus
 
 The build directory contains the archive, its checksum manifest and the same `install.sh` bytes included in the archive. Record the checksums and transfer the directory over SSH.
 
+The installer and modules are tracked directly. Packaging checks them against the selected commit. The new standalone script installs archives that include its modules. Install a historical release with the installer from its tag and a historical #39 snapshot with the installer shipped with that snapshot. To upgrade an installed v0.1.7, use its `hei update` command. Dependency preparation may still need network access.
+
 ```bash
 build_dir=$(just snapshot-build 0.2.0) \
   && shasum -a 256 "$build_dir/install.sh" "$build_dir/SHA256SUMS" \
@@ -78,7 +80,7 @@ hei --version
 hei version
 ```
 
-For an existing installation, use `/etc/home-edge-infra/config.yaml` for `--config`. `--release-dir` also accepts canonical stable release assets, using the published manifest name for that release (`SHA256SUMS.edge` for v0.1.6). The manifest checks integrity. Trust in the artifact and installer comes from the build and transfer. Dependency preparation may still need network access. See [snapshot transitions and recovery](recovery.md#snapshot-transitions-and-recovery) before updating or cleaning up.
+For an existing installation, use `/etc/home-edge-infra/config.yaml` for `--config`. `--release-dir` also accepts canonical stable release assets that include installer modules, using the published manifest for that release. Use the matching installer for historical stable releases. The manifest checks integrity. Trust in the artifact and installer comes from the build and transfer. Dependency preparation may still need network access. See [snapshot transitions and recovery](recovery.md#snapshot-transitions-and-recovery) before updating or cleaning up.
 
 ## Operate the installed host
 

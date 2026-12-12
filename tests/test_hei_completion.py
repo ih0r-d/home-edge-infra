@@ -28,6 +28,7 @@ class HeiCompletionTests(unittest.TestCase):
         self.active = self.root / "current"
         self.active.symlink_to(self.release)
         shutil.copytree(ROOT / "scripts", self.release / "scripts")
+        shutil.copytree(ROOT / "installer", self.release / "installer")
         shutil.copy(ROOT / "VERSION", self.release)
         shutil.copy(ROOT / "install.sh", self.release)
         (self.release / "justfile").touch()
@@ -90,6 +91,19 @@ class HeiCompletionTests(unittest.TestCase):
                 self.assertIn("requires root privileges", result.stderr)
                 self.assertIn(f"sudo hei {' '.join(args)}", result.stderr)
         self.assertFalse(self.marker.exists())
+
+    def test_rejects_unsafe_bootstrap_before_loading_deployment_metadata(self):
+        installer = self.release / "install.sh"
+        installer.chmod(0o666)
+        result = self.invoke("version")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("deployment metadata", result.stderr)
+
+    def test_version_does_not_load_rollback_policy(self):
+        (self.release / "installer/lifecycle.sh").unlink()
+        result = self.invoke("--version")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), (ROOT / "VERSION").read_text().strip())
 
     def test_bash_completion_and_active_release_compatibility(self):
         self.assertEqual(self.bash("hei", ""), PRIMARY)
