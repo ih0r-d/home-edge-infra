@@ -1,4 +1,19 @@
 ---
+- name: Read NetworkManager connection state without activating it
+  ansible.builtin.command:
+    argv:
+      - busctl
+      - --auto-start=no
+      - get-property
+      - org.freedesktop.NetworkManager
+      - /org/freedesktop/NetworkManager
+      - org.freedesktop.NetworkManager
+      - State
+  register: cockpit_networkmanager_state
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
 - name: Install Cockpit packages
   ansible.builtin.apt:
     name: "{{ cockpit_packages }}"
@@ -6,4 +21,5 @@
     update_cache: true
     cache_valid_time: "{{ cockpit_apt_cache_valid_time }}"
     install_recommends: false
+    fail_on_autoremove: true
     policy_rc_d: 101

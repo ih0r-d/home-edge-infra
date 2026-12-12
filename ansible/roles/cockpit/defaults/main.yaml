@@ -1,12 +1,12 @@
 ---
 cockpit_apt_cache_valid_time: 3600
 
-cockpit_packages:
-  - cockpit
-  - cockpit-system
-  - cockpit-storaged
-  - cockpit-networkmanager
-  - cockpit-packagekit
+cockpit_packages: >-
+  {{ ['cockpit', 'cockpit-system', 'cockpit-storaged', 'cockpit-packagekit']
+     + (['cockpit-networkmanager']
+        if cockpit_networkmanager_state.stdout | default('') in ['u 50', 'u 60', 'u 70'] else []) }}
+
+cockpit_packagekit_drop_in: /etc/systemd/system/packagekit.service.d/60-hei-netlink.conf
 
 cockpit_socket_name: cockpit.socket
 

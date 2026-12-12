@@ -70,6 +70,19 @@ single component using native Ansible role tags. Missing prerequisites stop the 
 | Backup | SSD, Restic and repository settings. An enabled timer requires a protected password file. Verify timer state after handlers. |
 | Security | OpenSSH, UFW and automatic updates. Retain SSH configuration validation, the handler, and the service check. |
 
+On Ubuntu 24.04 ARM64, a running NetworkManager can report an offline state while
+systemd-networkd provides the default route. If PackageKit 1.2.8 reports offline in
+this configuration, Cockpit reconciliation configures the PackageKit daemon to
+read kernel routes through GLib's netlink monitor. An existing PackageKit process
+finishes its transactions and picks up the change on its next D-Bus activation.
+The Cockpit networking plugin is installed on demand when NetworkManager has a
+connection. Reconciliation keeps packages that are already installed.
+
+To verify Software Updates, compare PackageKit's D-Bus `NetworkState` and
+`pkcon refresh force` on an online host, after loss of the default route, and
+after recovery. A default route indicates network availability to PackageKit.
+APT still reports repository errors when a remote endpoint is unreachable.
+
 Targeted Cockpit, Samba and Tailscale verify an active UFW before making changes when the configuration calls for
 a managed firewall. If UFW is unavailable, apply `sudo hei apply security` and retry. Service rules reconcile after
 readiness. Removals require exact SEC-03 rule tuples owned by the Home Pi Infra or Home Edge Infra marker.
