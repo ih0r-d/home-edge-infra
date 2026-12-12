@@ -42,9 +42,7 @@ hei_error() {
 }
 
 hei_version() {
-    local version
-    IFS= read -r version < "$release/VERSION" || version=unknown
-    printf '%s\n' "$version"
+    printf '%s\n' "${deployment%% *}"
 }
 
 hei_root_help() {
@@ -190,7 +188,10 @@ hei_dispatch() {
     case "$command" in
         version)
             if (($#)); then hei_error 'Unexpected arguments.'; fi
-            printf 'Source version: %s\nActive installed version: %s\n' "$(hei_version)" "$(hei_version)"
+            printf 'Source version: %s\nActive installed version: %s\n' "$(cat -- "$release/VERSION")" "$(hei_version)"
+            if [[ "$deployment" == *' '* ]]; then
+                printf 'Snapshot commit: %s\n' "${deployment#* }"
+            fi
             return ;;
         deploy) description='Verify platform readiness'; options=--verbose ;;
         *) hei_metadata "$command" || hei_error 'Unknown command. Run hei --help.' ;;

@@ -54,6 +54,11 @@ release-build tag:
         printf 'dist/%s\n' "$asset"
     done
 
+# Build a local snapshot from the specified committed revision
+[group('release')]
+snapshot-build target revision="HEAD":
+    uv run --locked --no-sync python scripts/release.py --snapshot {{ quote(target) }} --revision {{ quote(revision) }}
+
 # Publish a new GitHub release with the verified, immutable assets
 [group('release')]
 release-publish tag:
@@ -71,4 +76,5 @@ release-publish tag:
         assets+=("dist/$legacy_archive" dist/SHA256SUMS.edge)
     fi
     (cd dist && sha256sum --check --strict SHA256SUMS)
+    uv run --locked python scripts/release.py --tag "$tag" --publish-assets dist
     gh release create "$tag" "${assets[@]}" --verify-tag --generate-notes

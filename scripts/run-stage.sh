@@ -265,7 +265,11 @@ if [[ "$continuation" != true ]]; then
     printf '%s | %s\n' "$PROJECT_NAME" "$operation_label"
     for version_file in "$project_root/VERSION" "$project_root/../VERSION"; do
         if [[ -r "$version_file" ]]; then
-            IFS= read -r active_version < "$version_file"
+            deployment_root=$(cd -- "${version_file%/*}" && pwd -P)
+            if ! active_version=$(hei_deployment_identity "$deployment_root"); then
+                printf '[ERROR] The release has invalid or unsafe deployment metadata.\n' >&2
+                exit 1
+            fi
             printf 'Release: v%s\n' "$active_version"
             break
         fi

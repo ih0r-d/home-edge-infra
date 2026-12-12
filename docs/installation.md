@@ -44,6 +44,42 @@ The key is never stored in Git or printed by the installer. It is staged tempora
 
 Open an SSH session on the Pi before running installation commands. Use `lsblk -f` and `sudo blkid` on the Pi to confirm the SSD partition and its UUID. The default hostname on a new installation is `home-edge`. To choose a hostname deliberately, set `system_hostname` in the host configuration and run `sudo hei apply all`. Plan to reconnect via the new hostname or the reserved LAN address.
 
+## Install a local snapshot
+
+Build from a committed revision that includes snapshot support. The checkout must have clean tracked files and index and complete Git history. Untracked files are excluded. The optional second argument to `snapshot-build` selects a different committed revision. The build keeps `VERSION`, `pyproject.toml` and `uv.lock` as recorded in that revision and writes a commit-derived deployment ID.
+
+The build directory contains the archive, its checksum manifest and the same `install.sh` bytes included in the archive. Record the checksums and transfer the directory over SSH.
+
+```bash
+build_dir=$(just snapshot-build 0.2.0) \
+  && shasum -a 256 "$build_dir/install.sh" "$build_dir/SHA256SUMS" \
+  && scp -r "$build_dir" admin@host:
+```
+
+Keep the two SHA-256 digests from the trusted build separately from the transferred files. On the target, set `id` to the name of the transferred directory. Copy the files into a root-owned directory with no symlinks or group or world write permissions anywhere on its path.
+
+```bash
+sudo install -d -m 0700 "/root/hei-artifacts/$id"
+sudo install -m 0600 "$HOME/$id/install.sh" "$HOME/$id/SHA256SUMS" \
+  "$HOME/$id/home-edge-infra-$id.tar.gz" "/root/hei-artifacts/$id/"
+```
+
+Set `installer_sha256` and `manifest_sha256` to the respective digests from the trusted build. Verify the protected copies before running the installer.
+
+```bash
+artifact_dir="/root/hei-artifacts/$id"
+printf '%s  %s\n' "${installer_sha256:?}" "$artifact_dir/install.sh" \
+  "${manifest_sha256:?}" "$artifact_dir/SHA256SUMS" \
+  | sudo sha256sum --check --strict \
+  && sudo sh -c 'cd "$1" && sha256sum --check --strict SHA256SUMS' sh "$artifact_dir" \
+  && sudo /bin/bash -p "$artifact_dir/install.sh" \
+    --version "$id" --release-dir "$artifact_dir" --config "$HOME/config.yaml"
+hei --version
+hei version
+```
+
+For an existing installation, use `/etc/home-edge-infra/config.yaml` for `--config`. `--release-dir` also accepts canonical stable release assets, using the published manifest name for that release (`SHA256SUMS.edge` for v0.1.6). The manifest checks integrity. Trust in the artifact and installer comes from the build and transfer. Dependency preparation may still need network access. See [snapshot transitions and recovery](recovery.md#snapshot-transitions-and-recovery) before updating or cleaning up.
+
 ## Operate the installed host
 
 `hei` selects the active release from any directory. Run `hei`, `hei --version`, and `hei apply --help` for guidance.

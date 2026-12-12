@@ -171,19 +171,28 @@ require_installer_tool() {
 }
 
 recover_pending_activation() {
-    local root=$1 record="$1/.hei-activation" helper=${2:-}
+    local root=$1 record="$1/.hei-activation" helper=${2:-} pending
     if [[ -e "$record" || -L "$record" ]]; then
         helper="$record/recover.py"
         trusted_installer_path "$helper" file &&
             [[ "$(/usr/bin/stat -c '%a' -- "$record")" == 700 && "$(/usr/bin/stat -c '%a' -- "$helper")" == 600 ]] \
             || fail "unsafe or unavailable activation recovery record: $record"
-    elif [[ -z "$helper" ]] ||
-        [[ ! -e "$record.preparing" && ! -L "$record.preparing" && ! -e "$record.cleared" && ! -L "$record.cleared" ]]; then
+    elif [[ ! -e "$record.preparing" && ! -L "$record.preparing" && ! -e "$record.cleared" && ! -L "$record.cleared" ]]; then
         return 0
     else
-        trusted_installer_path "$helper" file || fail "unsafe activation recovery helper: $helper"
+        if [[ -z "$helper" ]]; then
+            local active
+            if active=$(readlink -f -- "$root/current") && [[ "${active%/*}" == "$root/releases" ]]; then
+                helper="$active/scripts/hei-activation.py"
+            fi
+        fi
+        [[ -n "$helper" ]] && trusted_installer_path "$helper" file ||
+            fail "activation cleanup is pending under $root; run --recover from a verified installed release"
     fi
     /usr/bin/python3 -I "$helper" recover "$root" || fail "activation recovery failed: $record"
+    for pending in "$record" "$record.preparing" "$record.cleared"; do
+        [[ ! -e "$pending" && ! -L "$pending" ]] || fail "activation cleanup is still pending: $pending"
+    done
 }
 
 hei_rollback_target_supported() {
@@ -204,7 +213,7 @@ hei_version_precedes() {
         b=${right_parts[index]}
         [[ "$a" == "$b" ]] && continue
         (( ${#a} < ${#b} )) || { (( ${#a} == ${#b} )) && [[ "$a" < "$b" ]]; }
-        return
+        return "$?"
     done
     [[ "$left" == *-* ]] || return 1
     [[ "$right" == *-* ]] || return 0
@@ -221,9 +230,81 @@ hei_version_precedes() {
         else
             [[ ! "$b" =~ ^[0-9]+$ && "$a" < "$b" ]]
         fi
-        return
+        return "$?"
     done
     (( ${#left_parts[@]} < ${#right_parts[@]} ))
+}
+
+hei_is_snapshot() {
+    local pattern='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-snapshot\.g[0-9a-f]{12}$'
+    [[ "$1" =~ $pattern ]]
+}
+
+hei_snapshot_commit() {
+    local directory=$1 identity=$2 required_ancestor=${3:-}
+    local target=${identity%-snapshot.*} source_version prerelease
+    local version_pattern='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+    hei_is_snapshot "$identity" && hei_version_precedes 0.1.7 "$target" || return 1
+    [[ -f "$directory/VERSION" && ! -L "$directory/VERSION" &&
+        -f "$directory/.hei-snapshot" && ! -L "$directory/.hei-snapshot" ]] || return 1
+    source_version=$(cat -- "$directory/VERSION") || return 1
+    [[ "$source_version" =~ $version_pattern ]] &&
+        ! hei_version_precedes "$target" "$source_version" || return 1
+    prerelease=${source_version%%+*}
+    if [[ "$prerelease" == *-* ]]; then
+        prerelease=${prerelease#*-}
+        [[ "$prerelease" != snapshot && "$prerelease" != snapshot.* &&
+            ! "$prerelease" =~ (^|\.)0[0-9]+(\.|$) ]] || return 1
+    fi
+    LC_ALL=C awk -v identity="$identity" -v target="$target" \
+        -v source_version="$source_version" -v ancestor="$required_ancestor" '
+        function sha(value) { return length(value) == 40 && value ~ /^[0-9a-f]+$/ }
+        function invalid() { malformed = 1; exit }
+        NR == 1 { if ($0 != "1") invalid() }
+        NR == 2 { if ($0 != target) invalid() }
+        NR == 3 { if ($0 != source_version) invalid() }
+        NR == 4 {
+            commit = $0
+            if (!sha(commit) || identity != target "-snapshot.g" substr(commit, 1, 12)) invalid()
+        }
+        # Prefix hashes so even an all-numeric SHA compares as a string.
+        NR > 4 { if (!sha($0) || "g" $0 == "g" commit || seen["g" $0]++) invalid() }
+        END {
+            if (malformed || NR < 4) exit 1
+            if (ancestor != "" && "g" commit != "g" ancestor && !(("g" ancestor) in seen)) exit 2
+            print commit
+        }
+    ' "$directory/.hei-snapshot"
+}
+
+hei_installed_deployment() {
+    local directory=$1 identity=${1##*/} commit digest
+    if hei_is_snapshot "$identity"; then
+        trusted_installer_path "$directory/VERSION" file &&
+            trusted_installer_path "$directory/.hei-snapshot" file &&
+            trusted_installer_path "$directory/.release.sha256" file || return 1
+        digest=$(cat -- "$directory/.release.sha256") || return 1
+        [[ "$digest" =~ ^[0-9a-fA-F]{64}$ ]] || return 1
+        commit=$(hei_snapshot_commit "$directory" "$identity") || return 1
+        printf '%s %s\n' "$identity" "$commit"
+    else
+        cat -- "$directory/VERSION"
+    fi
+}
+
+active_deployment() {
+    local path releases details
+    path=$(readlink -f -- "$1") || return 1
+    releases=$(readlink -f -- "${1%/*}/releases") || return 1
+    [[ -L "$1" && "${path%/*}" == "$releases" ]] &&
+        trusted_installer_path "$path/VERSION" file || return 1
+    details=$(hei_installed_deployment "$path") || return 1
+    if hei_is_snapshot "${path##*/}"; then
+        [[ "${details%% *}" == "${path##*/}" ]] || return 1
+    else
+        [[ "$details" == "${path##*/}" ]] || return 1
+    fi
+    printf '%s\n' "$details"
 }
 
 if [[ -n "${BASH_SOURCE[0]:-}" && "${BASH_SOURCE[0]}" != "$0" ]]; then return 0; fi
@@ -261,6 +342,8 @@ readonly UV_VERSION="0.11.6"
 readonly JUST_VERSION="1.59.0"
 
 version=""
+artifact_directory=""
+snapshot_target=""
 config_source=""
 tailscale_key_source=""
 lifecycle_operation="install"
@@ -281,14 +364,14 @@ active_stage_group=false
 stage_output_directory=""
 operation_log=""
 temporary_link=""
-progress_plan=("System requirements" "Base tools" "Toolchain" "Release download" "Release integrity" "Release extraction" "Dependencies" "Configuration" "Bootstrap" "Readiness" "Activation")
+release_input_stage="Release download"
 completed_stages=("")
 disabled_stages=("")
 current_stage=""
 
 usage() {
     cat <<'EOF'
-Usage: install.sh --version VERSION --config PATH [--tailscale-auth-key-file PATH] [--verbose]
+Usage: install.sh --version VERSION --config PATH [--release-dir PATH] [--tailscale-auth-key-file PATH] [--verbose]
        install.sh --recover
 EOF
 }
@@ -366,12 +449,14 @@ on_exit() {
     trap '' HUP INT TERM
     cleanup_resources || { (( status != 0 )) || status=1; }
     if (( status != 0 )); then
-        local running_version
-        running_version=$(cat "$CURRENT_LINK/VERSION" 2>/dev/null || printf 'none')
+        local running_deployment=none
+        if [[ -e "$CURRENT_LINK" || -L "$CURRENT_LINK" ]]; then
+            running_deployment=$(active_deployment "$CURRENT_LINK" 2>/dev/null || printf 'invalid')
+        fi
         if [[ "$runner_started" != true ]]; then
             printf '[FAIL] %s failed during %s (exit %d).\n' "$lifecycle_operation" "${current_stage:-system requirements}" "$status" >&2
         fi
-        printf 'Active version: %s\n' "$running_version" >&2
+        printf 'Active version: %s\n' "${running_deployment%% *}" >&2
         if [[ "$runner_started" != true && -n "$operation_log" && -f "$operation_log" ]]; then
             printf 'Diagnostics: %s\n' "$operation_log" >&2
         fi
@@ -391,6 +476,11 @@ while (($#)); do
         --version)
             (($# >= 2)) || { usage >&2; exit 2; }
             version=$2
+            shift 2
+            ;;
+        --release-dir)
+            (($# >= 2)) && [[ -n "$2" && -z "$artifact_directory" ]] || { usage >&2; exit 2; }
+            artifact_directory=$2
             shift 2
             ;;
         --config)
@@ -413,7 +503,7 @@ while (($#)); do
             shift
             ;;
         --recover)
-            [[ $# == 1 && -z "$version$config_source$tailscale_key_source"
+            [[ $# == 1 && -z "$version$config_source$tailscale_key_source$artifact_directory"
                 && "$lifecycle_operation" == install && "$reuse_installed_release" == false
                 && "$verbose" == false && "$recovery_only" == false ]] || { usage >&2; exit 2; }
             recovery_only=true
@@ -438,6 +528,7 @@ done
     || fail "invalid internal lifecycle operation"
 if [[ "$lifecycle_operation" == rollback ]]; then
     [[ "$reuse_installed_release" == true ]] || fail "rollback requires a previously installed release"
+    [[ -z "$artifact_directory" ]] || fail "rollback cannot use a local artifact"
 else
     [[ "$reuse_installed_release" == false ]] || fail "installed release reuse is only valid for rollback"
 fi
@@ -449,6 +540,14 @@ if [[ "$recovery_only" == false ]]; then
     [[ "$version" =~ $semver_pattern ]] || fail "invalid release version"
     version_core=${version%%[-+]*}
     version_suffix=${version#"$version_core"}
+    case "$version_suffix" in
+        -snapshot|-snapshot.*|-snapshot+*)
+            hei_is_snapshot "$version" || fail "invalid snapshot deployment identity"
+            [[ -n "$artifact_directory" ]] || fail "snapshots require --release-dir"
+            snapshot_target=$version_core
+            hei_version_precedes 0.1.7 "$snapshot_target" || fail "snapshot target must be newer than v0.1.7"
+            ;;
+    esac
     if [[ "$version_suffix" == -* ]]; then
         prerelease=${version_suffix#-}
         prerelease=${prerelease%%+*}
@@ -489,6 +588,11 @@ if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]%/*}/scripts/hei-activatio
 fi
 if [[ "$recovery_only" == true ]]; then
     recover_pending_activation "$recovery_root" "$recovery_helper"
+    if [[ -e "$recovery_root/current" || -L "$recovery_root/current" ]]; then
+        recovered_deployment=$(active_deployment "$recovery_root/current") ||
+            fail "the active release has invalid or untrusted deployment metadata"
+        printf 'Active version: %s\n' "${recovered_deployment%% *}"
+    fi
     printf '[OK] No pending operator interface recovery\n'
     exit 0
 fi
@@ -509,20 +613,27 @@ if [[ "$legacy_layout" == true ]]; then
 fi
 
 active_version=none
+active_commit=""
 if [[ -e "$CURRENT_LINK" || -L "$CURRENT_LINK" ]]; then
-    [[ -L "$CURRENT_LINK" ]] || fail "the current release path exists and is not a symbolic link"
-    active_path=$(readlink -f -- "$CURRENT_LINK") || fail "the current release link is invalid"
-    if [[ "${active_path%/*}" != "$RELEASES_ROOT" ]] ||
-        ! trusted_installer_path "$active_path/VERSION" file; then
-        fail "the current release must point to a trusted version under $RELEASES_ROOT"
-    fi
-    active_version=$(cat -- "$active_path/VERSION")
-    [[ "$active_version" =~ $semver_pattern && "$active_version" == "${active_path##*/}" ]] ||
-        fail "the active release version does not match its directory"
+    [[ ! -L "$RELEASES_ROOT" ]] && details=$(active_deployment "$CURRENT_LINK") ||
+        fail "the current release must point to a trusted version under $RELEASES_ROOT with valid deployment metadata"
+    read -r active_version active_commit <<< "$details"
+    [[ "$active_version" =~ $semver_pattern ]] || fail "the active release version is invalid"
 fi
 if [[ "$lifecycle_operation" == rollback ]]; then
-    hei_rollback_target_supported "$active_version" "$version" ||
+    [[ -z "$active_commit" ]] && hei_rollback_target_supported "$active_version" "$version" ||
         fail "rollback from v$active_version to v$version is unsupported. Keep the active release or use a verified update."
+elif [[ -n "$snapshot_target" ]]; then
+    if [[ -n "$active_commit" ]]; then
+        [[ "$snapshot_target" == "${active_version%-snapshot.*}" ]] ||
+            fail "snapshot updates must have the same target release"
+    else
+        [[ "$active_version" == none || "$active_version" == 0.1.7 ]] ||
+            fail "local snapshots require a fresh host or the v0.1.7 stable baseline"
+    fi
+elif [[ -n "$active_commit" ]]; then
+    [[ "$version" == "${active_version%-snapshot.*}" ]] ||
+        fail "the active snapshot can only update to its final release v${active_version%-snapshot.*}"
 elif [[ "$active_version" != none ]] && hei_version_precedes "$version" "$active_version"; then
     fail "install and update cannot downgrade v$active_version to v$version. Use rollback with a verified compatible target."
 fi
@@ -541,6 +652,18 @@ if [[ "$reuse_installed_release" == true ]]; then
     require_installer_tool "$release_directory/scripts/run-stage.sh"
     require_installer_tool "$release_directory/.venv/bin/ansible-playbook"
 fi
+archive_name="$PROJECT_SLUG-${version}.tar.gz"
+manifest_name=SHA256SUMS
+[[ "$version" != 0.1.6 ]] || manifest_name=SHA256SUMS.edge
+if [[ -n "$artifact_directory" ]]; then
+    release_input_stage="Local release artifacts"
+    artifact_directory=${artifact_directory%/}
+    [[ "$artifact_directory" == /* && "$artifact_directory" == "$(readlink -f -- "$artifact_directory")" ]] &&
+        trusted_installer_path "$artifact_directory/$archive_name" file &&
+        trusted_installer_path "$artifact_directory/$manifest_name" file ||
+        fail "local artifacts must use a physical, root-owned path without group or world write access"
+fi
+progress_plan=("System requirements" "Base tools" "Toolchain" "$release_input_stage" "Release integrity" "Release extraction" "Dependencies" "Configuration" "Bootstrap" "Readiness" "Activation")
 recover_pending_activation "$recovery_root" "$recovery_helper"
 
 [[ ! -L $LOG_ROOT ]] || fail "the operation log directory cannot be a symbolic link"
@@ -652,12 +775,6 @@ prepare_base_tools() {
         fi
     done
 }
-if [[ "$reuse_installed_release" == true ]]; then
-    disabled_stages+=("Base tools")
-else
-    run_compact "Base tools" prepare_base_tools
-fi
-
 prepare_toolchain() {
     local package_arch=$1 uv_path just_target
     uv_path=$(type -P uv) || uv_path=
@@ -686,7 +803,19 @@ prepare_toolchain() {
     [[ "$(/usr/local/bin/just --version | awk '{print $2}')" == "$JUST_VERSION" ]] \
         || fail "the existing Just command has a different version and was preserved"
 }
-run_compact "Toolchain" prepare_toolchain "${validated_platform##* }"
+
+prepare_system_tools() {
+    if [[ "$reuse_installed_release" == true ]]; then
+        disabled_stages+=("Base tools")
+    else
+        run_compact "Base tools" prepare_base_tools
+    fi
+    run_compact "Toolchain" prepare_toolchain "${validated_platform##* }"
+}
+
+if [[ -z "$artifact_directory" ]]; then
+    prepare_system_tools
+fi
 
 ensure_root_directory() {
     local directory=$1
@@ -722,9 +851,6 @@ if [[ "$reuse_installed_release" == true ]]; then
     completed_stages+=("Release integrity")
 else
 temporary_root=$(mktemp -d "/tmp/$PROJECT_SLUG-install.XXXXXX")
-archive_name="$PROJECT_SLUG-${version}.tar.gz"
-manifest_name=SHA256SUMS
-[[ "$version" != 0.1.6 ]] || manifest_name=SHA256SUMS.edge
 release_url="https://github.com/${REPOSITORY}/releases/download/v${version}"
 download_release() {
     curl --fail --silent --show-error --location --retry 3 \
@@ -732,7 +858,15 @@ download_release() {
     curl --fail --silent --show-error --location --retry 3 \
         "$release_url/$manifest_name" --output "$temporary_root/SHA256SUMS"
 }
-run_compact "Release download" download_release
+copy_local_release() {
+    cp -- "$artifact_directory/$archive_name" "$temporary_root/$archive_name"
+    cp -- "$artifact_directory/$manifest_name" "$temporary_root/SHA256SUMS"
+}
+if [[ -n "$artifact_directory" ]]; then
+    run_compact "$release_input_stage" copy_local_release
+else
+    run_compact "$release_input_stage" download_release
+fi
 
 verify_release_integrity() {
     (cd "$temporary_root" && sha256sum --check --strict verified.SHA256SUMS)
@@ -781,12 +915,27 @@ extract_release_archive() {
 run_compact "Release extraction" extract_release_archive
 chmod 0755 -- "$staging_directory"
 
-[[ -f "$staging_directory/VERSION" && "$(cat "$staging_directory/VERSION")" == "$version" ]] \
-    || fail "release archive VERSION does not match the requested version"
-python3 "$staging_directory/scripts/release.py" --tag "v$version" >>"$operation_log"
+source_version=$(cat -- "$staging_directory/VERSION") || fail "release archive lacks VERSION"
+if [[ -n "$snapshot_target" ]]; then
+    [[ ! -e "$staging_directory/.release.sha256" ]] &&
+        grep -Fxq 'readonly PROJECT_SNAPSHOT_FORMAT=1' "$staging_directory/scripts/project.sh" ||
+        fail "snapshot archive has incompatible source version or installer metadata"
+    candidate_commit=$(hei_snapshot_commit "$staging_directory" "$version" "$active_commit") || {
+        status=$?
+        [[ "$status" != 2 ]] || fail "snapshot commit is not a descendant of the active snapshot"
+        fail "snapshot archive metadata does not match the requested deployment identity"
+    }
+else
+    [[ "$source_version" == "$version" && ! -e "$staging_directory/.hei-snapshot" ]] ||
+        fail "release archive VERSION does not match the requested version or contains snapshot metadata"
+fi
 
 archive_digest=$(awk '{print $1}' "$temporary_root/verified.SHA256SUMS")
 printf '%s\n' "$archive_digest" > "$staging_directory/.release.sha256"
+if [[ -n "$snapshot_target" ]]; then
+    # Allow unprivileged HEI version queries to validate the public checksum.
+    chmod 0644 -- "$staging_directory/.release.sha256"
+fi
 if [[ -e "$release_directory" || -L "$release_directory" ]]; then
     [[ -d "$release_directory" && ! -L "$release_directory" ]] \
         || fail "the requested release path exists but is not a physical directory"
@@ -795,6 +944,21 @@ if [[ -e "$release_directory" || -L "$release_directory" ]]; then
         || fail "the requested release already exists without a verified installer marker"
     [[ "$(cat "$release_directory/.release.sha256")" == "$archive_digest" ]] \
         || fail "the requested release directory contains different content; it was preserved"
+    if [[ -n "$snapshot_target" ]]; then
+        [[ "$(hei_installed_deployment "$release_directory")" == "$version $candidate_commit" ]] &&
+            cmp -s -- "$staging_directory/.hei-snapshot" "$release_directory/.hei-snapshot" &&
+            cmp -s -- "$staging_directory/VERSION" "$release_directory/VERSION" ||
+            fail "the existing snapshot metadata differs; it was preserved"
+    fi
+fi
+if [[ -n "$artifact_directory" ]]; then
+    prepare_system_tools
+fi
+python3 "$staging_directory/scripts/release.py" --tag "v$source_version" >>"$operation_log"
+if [[ -n "$snapshot_target" ]]; then
+    printf 'Snapshot deployment v%s (commit %s)\n' "$version" "$candidate_commit" >>"$operation_log"
+fi
+if [[ -d "$release_directory" ]]; then
     rm -rf -- "$staging_directory"
     staging_directory=""
 else

@@ -13,3 +13,17 @@ readonly PROJECT_CONFIG_PATH="$PROJECT_CONFIG_ROOT/config.yaml"
 readonly PROJECT_RELEASES_ROOT="$PROJECT_INSTALL_ROOT/releases"
 readonly PROJECT_CURRENT_LINK="$PROJECT_INSTALL_ROOT/current"
 readonly PROJECT_BACKUP_UNIT="${PROJECT_SLUG%-infra}-backup"
+readonly PROJECT_SNAPSHOT_FORMAT=1
+
+hei_deployment_details() (
+    # Reuse the standalone installer's validator without altering the caller.
+    # shellcheck source=install.sh
+    source "${BASH_SOURCE[0]%/*}/../install.sh" || return 1
+    hei_installed_deployment "$1"
+)
+
+hei_deployment_identity() {
+    local details
+    details=$(hei_deployment_details "$1") || return 1
+    printf '%s\n' "${details%% *}"
+}

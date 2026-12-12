@@ -44,6 +44,42 @@ curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-edge-infra/v0.1.7/insta
 
 Команди встановлення запускайте в сесії SSH на Raspberry Pi. Виконайте на Pi `lsblk -f` та `sudo blkid`, щоб звірити розділ SSD і його UUID. Типова назва вузла для нового встановлення — `home-edge`. Щоб змінити її свідомо, задайте `system_hostname` у конфігурації й виконайте `sudo hei apply all`. Для повторного підключення скористайтеся новою назвою або зарезервованою адресою в локальній мережі.
 
+## Встановлення локального знімка
+
+Збирайте знімок із коміту, який містить підтримку знімків. Потрібні повна історія Git, чисті відстежувані файли й індекс. Невідстежувані файли до архіву не потрапляють. Другий аргумент `snapshot-build` дає змогу вибрати інший коміт. Збірка зберігає `VERSION`, `pyproject.toml` і `uv.lock` із вибраного коміту та формує з його SHA ідентифікатор розгортання.
+
+Каталог збірки містить архів, його маніфест контрольних сум і копію `install.sh` із цього архіву. Запишіть контрольні суми й передайте каталог через SSH.
+
+```bash
+build_dir=$(just snapshot-build 0.2.0) \
+  && shasum -a 256 "$build_dir/install.sh" "$build_dir/SHA256SUMS" \
+  && scp -r "$build_dir" admin@host:
+```
+
+Збережіть дві суми SHA-256 з довіреної збірки окремо від переданих файлів. На цільовому вузлі задайте в `id` назву переданого каталогу. Скопіюйте файли в каталог root без символічних посилань чи дозволів на запис для групи або інших користувачів у всьому шляху.
+
+```bash
+sudo install -d -m 0700 "/root/hei-artifacts/$id"
+sudo install -m 0600 "$HOME/$id/install.sh" "$HOME/$id/SHA256SUMS" \
+  "$HOME/$id/home-edge-infra-$id.tar.gz" "/root/hei-artifacts/$id/"
+```
+
+Задайте в `installer_sha256` та `manifest_sha256` відповідні суми з довіреної збірки. Перевірте захищені копії перед запуском інсталятора.
+
+```bash
+artifact_dir="/root/hei-artifacts/$id"
+printf '%s  %s\n' "${installer_sha256:?}" "$artifact_dir/install.sh" \
+  "${manifest_sha256:?}" "$artifact_dir/SHA256SUMS" \
+  | sudo sha256sum --check --strict \
+  && sudo sh -c 'cd "$1" && sha256sum --check --strict SHA256SUMS' sh "$artifact_dir" \
+  && sudo /bin/bash -p "$artifact_dir/install.sh" \
+    --version "$id" --release-dir "$artifact_dir" --config "$HOME/config.yaml"
+hei --version
+hei version
+```
+
+Для наявної інсталяції вкажіть `/etc/home-edge-infra/config.yaml` у `--config`. Параметр `--release-dir` також підтримує канонічні артефакти стабільних релізів з опублікованою назвою маніфесту (`SHA256SUMS.edge` для v0.1.6). Маніфест перевіряє цілісність. Довіра до артефакту та інсталятора залежить від збірки й передачі. Для підготовки залежностей може знадобитися мережа. Перед оновленням або очищенням перегляньте [переходи між знімками й відновлення](recovery.uk.md#переходи-між-знімками-й-відновлення).
+
 ## Керування встановленим вузлом
 
 `hei` вибирає активний реліз із будь-якого каталогу. Виконайте `hei`, `hei --version` і `hei apply --help` для довідки.

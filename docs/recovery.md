@@ -37,6 +37,16 @@ Run `sudo hei update 0.1.7` after publication. The v0.1.6 installer starts the f
 
 An ineligible target is rejected under the lifecycle lock before applying changes. The active pointer, operator interface, firewall, configuration and persistent data retain their previous state. Install and update reject downgrades. When a compatible rollback target exists, it runs its own reconciliation and readiness checks before activation.
 
+### Snapshot transitions and recovery
+
+A supported fresh host or an existing v0.1.7 installation can install a [local snapshot](installation.md#install-a-local-snapshot). An active snapshot can be reinstalled with the same bytes or updated to a descendant Git commit targeting the same release. The installer checks the full SHA against ancestry recorded at build time. It rejects older commits, divergent history, and different bytes for an existing deployment ID.
+
+Once the target is published, run `sudo hei update 0.2.0` from a snapshot targeting 0.2.0. The final release has its own deployment directory. Going back to a snapshot requires a separate host restoration procedure. Snapshots have no eligible `hei rollback` targets.
+
+If activation is interrupted, run the verified installer's `--recover` under the same lifecycle lock and check the reported active deployment ID. After correcting a failed stage, retry the verified artifact or continue to a supported descendant or final release. Provisioning may already have changed the host before activation. Retain a trusted copy of the archive, manifest and installer for retries. You can remove redundant build output and transfer copies after verification. Leave installed release directories in place while active or referenced by a pending activation.
+
+If the standalone installer reports that activation cleanup is pending and cannot find a trusted helper, run `--recover` from the verified release directory under `/opt/home-edge-infra/releases/`. After an interrupted first install, use the directory for the verified candidate.
+
 ### Recover the operator interface
 
 The installer records the original release pointer, launcher, Bash and Zsh completion files and Just executables
