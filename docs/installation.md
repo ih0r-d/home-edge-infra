@@ -23,6 +23,12 @@ The v0.2.0 platform check recognizes the seven combinations in the [approved mat
 
 Provisioning is enabled only on Ubuntu 24.04 ARM64. The installer rejects other target combinations, excluded platforms and conflicting metadata before taking a lifecycle lock or preparing the host. Ansible runs the same check before validating the host configuration or running roles.
 
+The installer uses the system's `dpkg` and `uname` to check the platform and requires `flock` to take the lifecycle lock before running APT.
+
+On Ubuntu 24.04 ARM64, the installer uses the host's configured APT sources and keeps APT's signature verification. If a base package is missing, it refreshes package indexes and installs `ca-certificates`, `curl`, `python3`, `python3-venv` and `util-linux` without running a system upgrade. The other targets use the same APT package names. Their upstream sources are Ubuntu's archive for the corresponding release and architecture, Debian's Trixie archive, or Debian's archive and Raspberry Pi's own archive on Raspberry Pi OS. These targets are covered by platform detection fixtures, and dependency installation on them is pending. [Ubuntu package archive](https://documentation.ubuntu.com/project/how-ubuntu-is-made/concepts/package-archive/) · [Debian APT authentication](https://manpages.debian.org/trixie/apt/apt-secure.8.en.html) · [Raspberry Pi software sources](https://www.raspberrypi.com/documentation/computers/software-sources.html)
+
+The installer pins uv to `0.11.6` and Just to `1.59.0`. The official uv installer selects a compatible build for the host, and the HEI installer passes the validated architecture to the official Just installer. The release uses `uv.lock` and the pinned Ansible collection versions in `ansible/requirements.yaml`. [uv release](https://github.com/astral-sh/uv/releases/tag/0.11.6) · [Just release](https://github.com/casey/just/releases/tag/1.59.0)
+
 The bootstrap playbook supplies the Ubuntu repository settings and Docker package architecture to the shared Docker and Tailscale roles. Workload storage is still identified by the configured filesystem UUID.
 
 To enroll a new Tailscale node automatically, provide a protected file containing a reusable or ephemeral Tailscale auth key:

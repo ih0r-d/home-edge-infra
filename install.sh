@@ -115,6 +115,9 @@ require_provisioning_platform() {
         platform_error "Detected target platform $platform. Provisioning is enabled only for ubuntu 24.04 arm64."
         return 1
     fi
+    if [[ -n "${2:-}" ]]; then
+        printf -v "$2" '%s' "$platform"
+    fi
     printf '[OK] Detected platform %s\n' "$platform"
 }
 
@@ -468,7 +471,8 @@ if [[ "$recovery_only" == false ]]; then
     fi
 fi
 
-require_provisioning_platform --trusted-tools
+validated_platform=""
+require_provisioning_platform --trusted-tools validated_platform
 require_installer_tool /usr/bin/flock
 
 legacy_layout=false
@@ -638,11 +642,12 @@ retry_apt() {
     done
 }
 prepare_base_tools() {
+    local -a packages=(ca-certificates curl python3 python3-venv util-linux)
     local package
-    for package in ca-certificates curl python3 python3-venv util-linux; do
+    for package in "${packages[@]}"; do
         if [[ "$(dpkg-query -W -f='${Status}' "$package" 2>/dev/null)" != 'install ok installed' ]]; then
             retry_apt apt-get update -o APT::Update::Error-Mode=any || return "$?"
-            retry_apt apt-get install --yes --no-install-recommends ca-certificates curl python3 python3-venv util-linux
+            retry_apt apt-get install --yes --no-install-recommends "${packages[@]}"
             return "$?"
         fi
     done
@@ -654,7 +659,7 @@ else
 fi
 
 prepare_toolchain() {
-    local uv_path
+    local package_arch=$1 uv_path just_target
     uv_path=$(type -P uv) || uv_path=
     if [[ -n "$uv_path" ]]; then
         require_installer_tool "$uv_path"
@@ -668,15 +673,20 @@ prepare_toolchain() {
     require_installer_tool "$uv_path"
     if [[ ! -e /usr/local/bin/just && ! -L /usr/local/bin/just ]]; then
         [[ "$reuse_installed_release" == false ]] || fail "native Just is unavailable"
+        case "$package_arch" in
+            arm64) just_target=aarch64-unknown-linux-musl ;;
+            amd64) just_target=x86_64-unknown-linux-musl ;;
+            *) fail "no native Just build is configured for $package_arch" ;;
+        esac
         curl --fail --silent --show-error --location https://just.systems/install.sh \
-            | bash -s -- --tag "$JUST_VERSION" --to /usr/local/bin
+            | bash -s -- --tag "$JUST_VERSION" --target "$just_target" --to /usr/local/bin
     fi
     [[ "$("$uv_path" --version | awk '{print $2}')" == "$UV_VERSION" ]] || fail "could not install the required uv version"
     require_installer_tool /usr/local/bin/just
     [[ "$(/usr/local/bin/just --version | awk '{print $2}')" == "$JUST_VERSION" ]] \
         || fail "the existing Just command has a different version and was preserved"
 }
-run_compact "Toolchain" prepare_toolchain
+run_compact "Toolchain" prepare_toolchain "${validated_platform##* }"
 
 ensure_root_directory() {
     local directory=$1

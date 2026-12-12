@@ -168,6 +168,7 @@ class InstallerLifecycleTests(unittest.TestCase):
         for tool in ("dpkg", "uname", "flock", "uv"):
             directory = "/usr/local/bin" if tool == "uv" else "/usr/bin"
             source = source.replace(f"{directory}/{tool}", str(self.bin / tool))
+        source = source.replace("UV_INSTALL_DIR=/usr/local/bin", f'UV_INSTALL_DIR="{self.bin}"')
         source = source.replace("/usr/lib/cargo/bin/coreutils/uname", str(self.bin / "rust-uname"))
         if "trusted_installer_path()" in source:
             source = source.replace("/usr/bin/stat", str(self.bin / "stat"))
@@ -222,7 +223,12 @@ class InstallerLifecycleTests(unittest.TestCase):
             "try: fcntl.flock(int(sys.argv[-1]), fcntl.LOCK_EX|fcntl.LOCK_NB)\n"
             "except BlockingIOError: raise SystemExit(1)\n",
         )
-        self._script("dpkg-query", "import sys\nraise SystemExit(1)\n")
+        self._script(
+            "dpkg-query",
+            "import os\n"
+            "if not os.environ.get('FIXTURE_BASE_TOOLS_INSTALLED'): raise SystemExit(1)\n"
+            "print('install ok installed')\n",
+        )
         self._script(
             "apt-get",
             "import os,sys\n"
@@ -306,6 +312,14 @@ class InstallerLifecycleTests(unittest.TestCase):
             "args=sys.argv[1:]\n"
             "url=next((x for x in args if x.startswith('http')), '')\n"
             "with open(os.environ['FIXTURE_LOG'],'a') as f: f.write('curl '+url+'\\n')\n"
+            "if url.startswith('https://astral.sh/uv/'):\n"
+            " print('[ \"$UV_INSTALL_DIR\" = \"$FIXTURE_BIN\" ] || exit 99')\n"
+            " print('cp \"$FIXTURE_BIN/uv-pinned\" \"$UV_INSTALL_DIR/uv\"')\n"
+            " raise SystemExit(0)\n"
+            "if url == 'https://just.systems/install.sh':\n"
+            " print('echo \"install-just $*\" >> \"$FIXTURE_LOG\"')\n"
+            " print('cp \"$FIXTURE_BIN/just-pinned\" \"$FIXTURE_BIN/just\"')\n"
+            " raise SystemExit(0)\n"
             "if '--output' in args:\n"
             " target=args[args.index('--output')+1]\n"
             " if 'SHA256SUMS' in url:\n"
@@ -1268,6 +1282,49 @@ class InstallerLifecycleTests(unittest.TestCase):
         self.assertIn("apt-get update", result.stdout)
         self.assertIn("[CHANGED] fixture-pi", result.stdout)
         self.assertEqual(next(self.logs.glob("install-*.log")).stat().st_mode & 0o777, 0o600)
+
+    def test_bootstrap_installs_only_the_required_apt_packages(self) -> None:
+        result = self._run(self.installer, "--version", "0.1.6", "--config", str(self.config))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        commands = Path(self.env["FIXTURE_LOG"]).read_text().splitlines()
+        self.assertEqual([command for command in commands if command.startswith("apt-get ")], [
+            "apt-get update -o APT::Update::Error-Mode=any",
+            "apt-get install --yes --no-install-recommends ca-certificates curl python3 python3-venv util-linux",
+        ])
+        self.assertFalse(any(command.startswith("curl https://astral.sh/uv/") for command in commands))
+        self.assertNotIn("curl https://just.systems/install.sh", commands)
+
+    def test_bootstrap_skips_apt_when_tools_are_installed_and_downloads_pinned_toolchain(self) -> None:
+        for tool in ("uv", "just"):
+            (self.bin / tool).rename(self.bin / f"{tool}-pinned")
+        self._script("uv", "print('uv 0.0.0')\n")
+        result = self._run(
+            self.installer, "--version", "0.1.6", "--config", str(self.config),
+            env={"FIXTURE_BASE_TOOLS_INSTALLED": "1"},
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        commands = Path(self.env["FIXTURE_LOG"]).read_text().splitlines()
+        self.assertFalse(any(command.startswith("apt-get ") for command in commands))
+        self.assertIn("curl https://astral.sh/uv/0.11.6/install.sh", commands)
+        self.assertIn("curl https://just.systems/install.sh", commands)
+        self.assertIn(
+            "install-just --tag 1.59.0 --target aarch64-unknown-linux-musl --to /usr/local/bin",
+            commands,
+        )
+
+    def test_bootstrap_preserves_an_existing_just_with_a_different_version(self) -> None:
+        self._script("just", "print('just 1.0.0')\n")
+        just = self.bin / "just"
+        original_just = just.read_bytes()
+        result = self._run(
+            self.installer, "--version", "0.1.6", "--config", str(self.config),
+            env={"FIXTURE_BASE_TOOLS_INSTALLED": "1"},
+        )
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("the existing Just command has a different version and was preserved", result.stderr)
+        self.assertEqual(just.read_bytes(), original_just)
+        self.assertFalse(Path(self.env["FIXTURE_LOG"]).exists())
+        self.assertFalse(any(self.releases.iterdir()))
 
     def test_doctor_distinguishes_invalid_configuration_paths_without_repair(self) -> None:
         active = self._seed_active_release("0.1.6")
