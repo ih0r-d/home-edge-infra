@@ -12,6 +12,11 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 ANSIBLE = Path(sys.executable).with_name("ansible-playbook")
+ROLES = ("base", "storage", "security", "docker", "tailscale", "samba", "cockpit", "backup")
+REPOSITORY_VARIABLES = {
+    "docker": ("docker_repository_url", "docker_repository_architecture"),
+    "tailscale": ("tailscale_repository_url",),
+}
 
 
 class ComponentApplyTests(unittest.TestCase):
@@ -36,7 +41,7 @@ class ComponentApplyTests(unittest.TestCase):
             cwd=self.ansible, env=self.environment, text=True, capture_output=True, timeout=60,
         )
 
-    def test_native_tags_preserve_preflight_and_skip_unselected_roles(self):
+    def prepare_bootstrap(self):
         shutil.copytree(ROOT / "ansible/playbooks", self.ansible / "playbooks")
         (self.ansible / "ansible.cfg").write_text("[defaults]\nroles_path = roles\n")
         bootstrap = self.ansible / "playbooks/bootstrap.yaml"
@@ -68,22 +73,21 @@ class ComponentApplyTests(unittest.TestCase):
         )
         (tasks / "summary.yaml").write_text("---\n[]\n")
         (tasks / "deployment-preflight.yaml").write_text("---\n[]\n")
-        roles = ("base", "storage", "security", "docker", "tailscale", "samba", "cockpit", "backup")
-        repository_variables = {
-            "docker": ("docker_repository_url", "docker_repository_architecture"),
-            "tailscale": ("tailscale_repository_url",),
-        }
-        for role in roles:
+        for role in ROLES:
             directory = self.ansible / "roles" / role / "tasks"
             directory.mkdir(parents=True)
             message = f"fixture-{role}"
-            if role in repository_variables:
+            if role in REPOSITORY_VARIABLES:
                 shutil.copytree(ROOT / "ansible/roles" / role / "defaults", directory.parent / "defaults")
-                message = [message, *(f"{{{{ {name} }}}}" for name in repository_variables[role])]
+                message = [message, *(f"{{{{ {name} }}}}" for name in REPOSITORY_VARIABLES[role])]
             (directory / "main.yaml").write_text(
                 f"---\n- name: Reconcile fixture {role}\n  ansible.builtin.debug:\n    msg: {json.dumps(message)}\n",
             )
         (self.ansible / "roles/security/tasks/firewall-services.yaml").write_text("---\n[]\n")
+        return release
+
+    def test_native_tags_preserve_preflight_and_skip_unselected_roles(self):
+        release = self.prepare_bootstrap()
         defaults = '{"security_enabled": false, "cockpit_enabled": true}'
         result = self.play("playbooks/bootstrap.yaml", "--tags", "cockpit", "-e", defaults)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -115,18 +119,18 @@ class ComponentApplyTests(unittest.TestCase):
         }
         inventory_vars = {
             name: value
-            for role, names in repository_variables.items()
+            for role, names in REPOSITORY_VARIABLES.items()
             for name, value in zip(names, overrides[role], strict=True)
         }
         inventory = self.ansible / "inventory.yaml"
         inventory.write_text(json.dumps({"all": {"hosts": {"localhost": inventory_vars}}}))
 
-        for tags, selected in (((), roles), (("--tags", "docker"), ("docker",)), (("--tags", "tailscale"), ("tailscale",))):
+        for tags, selected in (((), ROLES), (("--tags", "docker"), ("docker",)), (("--tags", "tailscale"), ("tailscale",))):
             for inventory_args, values in (((), baseline), (("-i", str(inventory)), overrides)):
                 with self.subTest(tags=tags, inventory_overrides=bool(inventory_args)):
                     result = self.play("playbooks/bootstrap.yaml", *tags, *inventory_args, "-e", full_config)
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                    for role in roles:
+                    for role in ROLES:
                         if role in selected and role != "security":
                             self.assertIn(f'"fixture-{role}"', result.stdout)
                             for value in values.get(role, ()):
@@ -141,6 +145,61 @@ class ComponentApplyTests(unittest.TestCase):
             self.assertIn("Detected target platform debian 13 arm64. Provisioning", rejected.stdout)
             self.assertNotIn("Fixture configuration validation", rejected.stdout)
             self.assertNotIn("fixture-cockpit", rejected.stdout)
+
+    def test_managed_firewall_prerequisite_for_targeted_services(self):
+        self.prepare_bootstrap()
+        bootstrap = self.ansible / "playbooks/bootstrap.yaml"
+        ufw = self.root / "ufw"
+        bootstrap.write_text(bootstrap.read_text().replace("/usr/sbin/ufw", str(ufw)))
+        services = ("samba", "cockpit", "tailscale")
+        config = json.dumps({
+            "security_enabled": True, "security_firewall_enabled": True, "backup_enabled": False,
+            **{f"{service}_enabled": True for service in services},
+        })
+        failure_message = "The managed firewall is unavailable or inactive. Run sudo hei apply security first."
+
+        for status in ("active", "inactive", "unavailable"):
+            if status == "unavailable":
+                ufw.unlink()
+            else:
+                ufw.write_text(
+                    "#!/bin/sh\n"
+                    '[ "$#" -eq 1 ] && [ "$1" = status ] && [ "$LC_ALL" = C ] || exit 1\n'
+                    f'printf "Status: {status}\\n\\n"\n',
+                )
+                ufw.chmod(0o755)
+            for service in services:
+                with self.subTest(status=status, service=service):
+                    result = self.play("playbooks/bootstrap.yaml", "--tags", service, "-e", config)
+                    output = result.stdout + result.stderr
+                    self.assertIn("Inspect the managed firewall", output)
+                    if status == "active":
+                        self.assertEqual(result.returncode, 0, output)
+                        self.assertIn(f'"fixture-{service}"', output)
+                        self.assertIn("Checking managed service rules", output)
+                        for other_role in set(ROLES) - {service}:
+                            self.assertNotIn(f'"fixture-{other_role}"', output)
+                    else:
+                        self.assertNotEqual(result.returncode, 0, output)
+                        self.assertIn(failure_message, output)
+                        for role in ROLES:
+                            self.assertNotIn(f'"fixture-{role}"', output)
+                        self.assertNotIn("Checking managed service rules", output)
+
+        # Full apply runs security first, even if UFW is initially unavailable.
+        systemctl = self.root / "systemctl"
+        systemctl.write_text('#!/bin/sh\n[ "$#" -eq 2 ] && [ "$*" = "is-active ssh.service" ]\n')
+        systemctl.chmod(0o755)
+        self.environment["PATH"] = f"{self.root}:{self.environment['PATH']}"
+        result = self.play("playbooks/bootstrap.yaml", "-e", config)
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, output)
+        self.assertIn('"fixture-security"', output)
+        self.assertIn("Verify that SSH remains active", output)
+        self.assertIn("Checking managed service rules", output)
+        for service in services:
+            self.assertIn(f'"fixture-{service}"', output)
+            self.assertLess(output.index("Verify that SSH remains active"), output.index(f'"fixture-{service}"'))
 
     def test_docker_storage_prerequisites_before_runtime_changes(self):
         self.ansible.mkdir()
