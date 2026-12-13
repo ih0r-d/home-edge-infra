@@ -10,7 +10,11 @@ config/secrets.yaml export-ignore
 *.key export-ignore
 *.agekey export-ignore
 
+# Repository branding and media
+/assets export-ignore
+
 # Local development artifacts
+tooling/ export-ignore
 .ansible/ export-ignore
 .venv/ export-ignore
 **/.ansible/** export-ignore

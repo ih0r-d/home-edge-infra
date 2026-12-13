@@ -33,7 +33,9 @@ version:
         case "$active_root" in \
             "$(readlink -f -- "$PROJECT_RELEASES_ROOT")"/*) \
                 if [[ -d "$active_root" && -f "$active_root/VERSION" ]]; then \
-                    printf 'Active installed version: %s\n' "$(cat "$active_root/VERSION")"; \
+                    active_identity=$(hei_deployment_identity "$active_root") || { \
+                        printf '[ERROR] The active release has invalid or unsafe deployment metadata.\n' >&2; exit 1; }; \
+                    printf 'Active installed version: %s\n' "$active_identity"; \
                 else \
                     printf 'Active installed version: invalid current release\n'; \
                 fi ;; \

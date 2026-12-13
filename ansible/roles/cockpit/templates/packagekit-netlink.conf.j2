@@ -1,0 +1,5 @@
+# Managed by HEI for PackageKit connectivity
+[Service]
+Environment=GIO_USE_NETWORK_MONITOR=netlink
+ExecStart=
+ExecStart={{ cockpit_packagekit_vendor_exec[0] }}{{ '' if '--keep-environment' in cockpit_packagekit_vendor_exec[0].split() else ' --keep-environment' }}

@@ -5,6 +5,9 @@
 - name: Install Cockpit packages
   ansible.builtin.import_tasks: packages.yaml
 
+- name: Reconcile PackageKit connectivity
+  ansible.builtin.import_tasks: packagekit.yaml
+
 - name: Configure Cockpit server
   ansible.builtin.import_tasks: configure.yaml
 

@@ -21,6 +21,8 @@
     state: present
     update_cache: true
     cache_valid_time: "{{ docker_apt_cache_valid_time }}"
+    fail_on_autoremove: true
+    force_apt_get: true
 
 - name: Configure official Docker repository
   ansible.builtin.deb822_repository:
@@ -30,7 +32,7 @@
     uris:
       - "{{ docker_repository_url }}"
     suites:
-      - "{{ ansible_facts['distribution_release'] }}"
+      - "{{ docker_repository_suite }}"
     components:
       - "{{ docker_repository_channel }}"
     architectures:

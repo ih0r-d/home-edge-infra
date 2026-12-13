@@ -62,11 +62,15 @@
     recurse: false
     owner: "{{ storage_directory_owner }}"
     group: "{{ storage_directory_group }}"
-    mode: "{{ storage_directory_mode }}"
+    mode: "{{ '0700' if item.item in storage_runtime_directories else storage_directory_mode }}"
+  vars:
+    storage_runtime_directories:
+      - "{{ docker_data_root }}"
+      - "{{ containerd_data_root }}"
   loop: "{{ storage_directory_entries.results }}"
   loop_control:
     label: "{{ item.item }}"
   when:
     - not ansible_check_mode
-    # Samba manages permissions on the existing shared directory.
-    - item.item != storage_shared_dir or not item.stat.exists
+    # Samba and Docker manage permissions on their existing directories.
+    - not item.stat.exists or item.item not in ([storage_shared_dir] + storage_runtime_directories)

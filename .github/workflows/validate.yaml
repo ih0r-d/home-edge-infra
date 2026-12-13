@@ -2,19 +2,48 @@ name: Validate
 
 "on":
   push:
+    branches: [main, develop, 'milestone/*']
   pull_request:
+    branches: [main, develop, 'milestone/*']
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   validate:
-    runs-on: ubuntu-24.04
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/develop'
+    name: >-
+      ${{ matrix.platform == 'ubuntu-24.04' && matrix.arch == 'amd64' && 'validate' ||
+          format('Validate ({0}, {1})', matrix.platform, matrix.arch) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: >-
+          ${{ (github.event_name == 'workflow_dispatch' ||
+               (github.base_ref || github.ref_name) != 'develop') &&
+              fromJSON('["ubuntu-24.04", "ubuntu-26.04", "debian-13"]') || fromJSON('["ubuntu-24.04"]') }}
+        arch: [amd64, arm64]
+    runs-on: >-
+      ${{ format('{0}{1}', matrix.platform == 'ubuntu-26.04' && 'ubuntu-26.04' || 'ubuntu-24.04',
+                matrix.arch == 'arm64' && '-arm' || '') }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
         with:
           fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify runner OS and architecture
+        env:
+          RUNNER_VERSION: ${{ matrix.platform == 'ubuntu-26.04' && '26.04' || '24.04' }}
+          COVERAGE: ${{ matrix.platform == 'debian-13' && 'container host' || 'native' }}
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: bash .github/scripts/verify-ci-platform.sh "$COVERAGE" ubuntu "$RUNNER_VERSION" "$EXPECTED_ARCH"
 
       - name: Set up uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
@@ -28,7 +57,34 @@ jobs:
           just-version: 1.59.0
 
       - name: Install project dependencies
+        if: matrix.platform != 'debian-13'
         run: just dependencies
 
       - name: Validate project
+        if: matrix.platform == 'ubuntu-24.04' && matrix.arch == 'amd64'
         run: just validate
+
+      - name: Run native tests and syntax checks
+        if: matrix.platform != 'debian-13' && (matrix.platform != 'ubuntu-24.04' || matrix.arch != 'amd64')
+        run: |
+          just test
+          just check
+
+      - name: Run tests and syntax checks in Debian 13
+        if: matrix.platform == 'debian-13'
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          docker run --rm --platform "linux/$EXPECTED_ARCH" --env CI=true --env EXPECTED_ARCH \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/source,readonly" \
+            --mount "type=bind,source=$(realpath "$(command -v uv)"),target=/usr/local/bin/uv,readonly" \
+            --mount "type=bind,source=$(realpath "$(command -v just)"),target=/usr/local/bin/just,readonly" \
+            --workdir /workspace debian:trixie-slim bash -euo pipefail -c '
+              bash /source/.github/scripts/verify-ci-platform.sh container debian 13 "$EXPECTED_ARCH"
+              apt-get update
+              apt-get install -y --no-install-recommends ca-certificates git python3 zsh
+              useradd --create-home ci
+              cp -R /source/. .
+              chown -R ci:ci .
+              runuser -u ci -- bash -euo pipefail -c "just dependencies && just test && just check"
+            '

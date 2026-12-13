@@ -1,8 +1,35 @@
 #!/bin/bash -p
 
-# Can be sourced by the managed stage runner without starting installation.
+# These primitives are also used by the release when it already has trusted code.
+trusted_installer_path() {
+    local path=$1 kind=$2 root=${3:-/} metadata owner mode
+    [[ "$path" == /* ]] || return 1
+    while :; do
+        [[ ! -L "$path" ]] || return 1
+        if [[ "$kind" == directory ]]; then [[ -d "$path" ]] || return 1
+        else [[ -f "$path" ]] || return 1; fi
+        metadata=$(/usr/bin/stat -c '%u %a' -- "$path") || return 1
+        read -r owner mode <<< "$metadata"
+        [[ "$owner" == 0 ]] && (( (8#$mode & 0022) == 0 )) || return 1
+        [[ "$path" != "$root" ]] || return 0
+        [[ "$path" != / ]] || return 1
+        path=${path%/*}
+        path=${path:-/}
+        kind=directory
+    done
+}
+
+installer_tool_is_trusted() {
+    [[ -x "$1" ]] && trusted_installer_path "$1" file
+}
+
+require_installer_tool() {
+    installer_tool_is_trusted "$1" || fail "unsafe installer executable: $1"
+}
+
 acquire_lifecycle_lock() {
     local lock_path=$1 lock_parent=${1%/*} lock_parent_mode lock_mode
+    require_installer_tool /usr/bin/flock
     [[ -d "$lock_parent" && ! -L "$lock_parent" && "$(stat -c '%u' -- "$lock_parent")" == 0 ]] \
         || fail "the lifecycle lock directory must be a root-owned physical directory"
     lock_parent_mode=$(stat -c '%a' -- "$lock_parent")
@@ -26,81 +53,107 @@ acquire_lifecycle_lock() {
     /usr/bin/flock -n 9 || fail "another $PROJECT_NAME lifecycle operation is running"
 }
 
-trusted_installer_path() {
-    local path=$1 kind=$2 metadata owner mode
-    while :; do
-        [[ ! -L "$path" ]] || return 1
-        if [[ "$kind" == directory ]]; then [[ -d "$path" ]] || return 1
-        else [[ -f "$path" ]] || return 1; fi
-        metadata=$(/usr/bin/stat -c '%u %a' -- "$path") || return 1
-        read -r owner mode <<< "$metadata"
-        [[ "$owner" == 0 ]] && (( (8#$mode & 0022) == 0 )) || return 1
-        [[ "$path" != / ]] || return 0
-        path=${path%/*}
-        path=${path:-/}
-        kind=directory
-    done
-}
-
-require_installer_tool() {
-    local tool=$1
-    [[ -x "$tool" ]] && trusted_installer_path "$tool" file || fail "unsafe installer executable: $tool"
-}
-
 recover_pending_activation() {
-    local root=$1 record="$1/.hei-activation" helper=${2:-}
+    local root=$1 record="$1/.hei-activation" helper pending release
     if [[ -e "$record" || -L "$record" ]]; then
         helper="$record/recover.py"
         trusted_installer_path "$helper" file &&
-            [[ "$(/usr/bin/stat -c '%a' -- "$record")" == 700 && "$(/usr/bin/stat -c '%a' -- "$helper")" == 600 ]] \
-            || fail "unsafe or unavailable activation recovery record: $record"
-    elif [[ -z "$helper" ]] ||
-        [[ ! -e "$record.preparing" && ! -L "$record.preparing" && ! -e "$record.cleared" && ! -L "$record.cleared" ]]; then
-        return 0
+            [[ "$(/usr/bin/stat -c '%a' -- "$record")" == 700 && "$(/usr/bin/stat -c '%a' -- "$helper")" == 600 ]] ||
+            fail "unsafe or unavailable activation recovery record: $record"
+    elif [[ -e "$record.preparing" || -L "$record.preparing" || -e "$record.cleared" || -L "$record.cleared" ]]; then
+        # A partial record can precede the journal's own recovery program.
+        for release in "$root/releases"/*; do
+            helper="$release/scripts/hei-activation.py"
+            if trusted_installer_path "$release/.release.sha256" file &&
+                [[ "$(<"$release/.release.sha256")" =~ ^[[:xdigit:]]{64}$ ]] &&
+                trusted_installer_path "$helper" file; then
+                break
+            fi
+            helper=""
+        done
+        [[ -n "${helper:-}" ]] ||
+            fail "activation cleanup is pending under $root; run --recover from a verified installed release"
     else
-        trusted_installer_path "$helper" file || fail "unsafe activation recovery helper: $helper"
+        return 0
     fi
     /usr/bin/python3 -I "$helper" recover "$root" || fail "activation recovery failed: $record"
+    for pending in "$record" "$record.preparing" "$record.cleared"; do
+        [[ ! -e "$pending" && ! -L "$pending" ]] || fail "activation cleanup is still pending: $pending"
+    done
 }
 
-hei_rollback_target_supported() {
-    # Each release lists only verified source and target pairs.
-    case "$1:$2" in
-        *) return 1 ;;
-    esac
+valid_release_version() {
+    local pattern='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+    local version=${1%%+*}
+    [[ "$1" =~ $pattern ]] &&
+        { [[ "$version" != *-* ]] || [[ ! "${version#*-}" =~ (^|\.)0[0-9]+(\.|$) ]]; }
 }
 
-hei_version_precedes() {
-    local left=${1%%+*} right=${2%%+*} a b index
-    local LC_ALL=C
-    local -a left_parts right_parts
-    IFS=. read -r -a left_parts <<<"${left%%-*}"
-    IFS=. read -r -a right_parts <<<"${right%%-*}"
-    for index in 0 1 2; do
-        a=${left_parts[index]}
-        b=${right_parts[index]}
-        [[ "$a" == "$b" ]] && continue
-        (( ${#a} < ${#b} )) || { (( ${#a} == ${#b} )) && [[ "$a" < "$b" ]]; }
-        return
-    done
-    [[ "$left" == *-* ]] || return 1
-    [[ "$right" == *-* ]] || return 0
-    IFS=. read -r -a left_parts <<<"${left#*-}"
-    IFS=. read -r -a right_parts <<<"${right#*-}"
-    for index in "${!left_parts[@]}"; do
-        a=${left_parts[index]}
-        b=${right_parts[index]:-}
-        [[ -n "$b" ]] || return 1
-        [[ "$a" == "$b" ]] && continue
-        if [[ "$a" =~ ^[0-9]+$ ]]; then
-            [[ ! "$b" =~ ^[0-9]+$ ]] || (( ${#a} < ${#b} )) ||
-                { (( ${#a} == ${#b} )) && [[ "$a" < "$b" ]]; }
-        else
-            [[ ! "$b" =~ ^[0-9]+$ && "$a" < "$b" ]]
-        fi
-        return
-    done
-    (( ${#left_parts[@]} < ${#right_parts[@]} ))
+hei_is_snapshot() {
+    local pattern='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-snapshot\.g[0-9a-f]{12}$'
+    [[ "$1" =~ $pattern ]]
+}
+
+hei_snapshot_commit() {
+    local directory=$1 identity=$2 required_ancestor=${3:-}
+    local target=${identity%-snapshot.*} source_version
+    hei_is_snapshot "$identity" && [[ "$target" != 0.1.7 ]] &&
+        printf '%s\n' 0.1.7 "$target" | LC_ALL=C sort -V -C || return 1
+    [[ -f "$directory/VERSION" && ! -L "$directory/VERSION" &&
+        -f "$directory/.hei-snapshot" && ! -L "$directory/.hei-snapshot" ]] || return 1
+    source_version=$(<"$directory/VERSION")
+    valid_release_version "$source_version" &&
+        [[ ! "${source_version#"${source_version%%[-+]*}"}" =~ ^-snapshot([.+]|$) ]] &&
+        printf '%s\n' "${source_version%%[-+]*}" "$target" | LC_ALL=C sort -V -C || return 1
+    LC_ALL=C awk -v identity="$identity" -v target="$target" \
+        -v source_version="$source_version" -v ancestor="$required_ancestor" '
+        function sha(value) { return length(value) == 40 && value ~ /^[0-9a-f]+$/ }
+        function invalid() { malformed = 1; exit }
+        NR == 1 { if ($0 != "1") invalid() }
+        NR == 2 { if ($0 != target) invalid() }
+        NR == 3 { if ($0 != source_version) invalid() }
+        NR == 4 {
+            commit = $0
+            if (!sha(commit) || identity != target "-snapshot.g" substr(commit, 1, 12)) invalid()
+        }
+        # Prefix hashes so even an all-numeric SHA compares as a string.
+        NR > 4 { if (!sha($0) || "g" $0 == "g" commit || seen["g" $0]++) invalid() }
+        END {
+            if (malformed || NR < 4) exit 1
+            if (ancestor != "" && "g" commit != "g" ancestor && !(("g" ancestor) in seen)) exit 2
+            print commit
+        }
+    ' "$directory/.hei-snapshot"
+}
+
+hei_installed_deployment() {
+    local directory=$1 identity=${1##*/} commit digest
+    if hei_is_snapshot "$identity"; then
+        trusted_installer_path "$directory/VERSION" file &&
+            trusted_installer_path "$directory/.hei-snapshot" file &&
+            trusted_installer_path "$directory/.release.sha256" file || return 1
+        digest=$(cat -- "$directory/.release.sha256") || return 1
+        [[ "$digest" =~ ^[0-9a-fA-F]{64}$ ]] || return 1
+        commit=$(hei_snapshot_commit "$directory" "$identity") || return 1
+        printf '%s %s\n' "$identity" "$commit"
+    else
+        cat -- "$directory/VERSION"
+    fi
+}
+
+active_deployment() {
+    local path releases details
+    path=$(readlink -f -- "$1") || return 1
+    releases=$(readlink -f -- "${1%/*}/releases") || return 1
+    [[ -L "$1" && "${path%/*}" == "$releases" ]] &&
+        trusted_installer_path "$path/VERSION" file || return 1
+    details=$(hei_installed_deployment "$path") || return 1
+    if hei_is_snapshot "${path##*/}"; then
+        [[ "${details%% *}" == "${path##*/}" ]] || return 1
+    else
+        [[ "$details" == "${path##*/}" ]] || return 1
+    fi
+    printf '%s\n' "$details"
 }
 
 if [[ -n "${BASH_SOURCE[0]:-}" && "${BASH_SOURCE[0]}" != "$0" ]]; then return 0; fi
@@ -116,650 +169,231 @@ unset BASH_ENV ENV CDPATH GLOBIGNORE TMPDIR
 export PATH="/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/sbin:/usr/local/bin"
 export HOME=/root TERM="${TERM:-dumb}" LANG="${LANG:-C.UTF-8}" LC_ALL="${LC_ALL:-}" NO_COLOR="${NO_COLOR:-}"
 
-# A piped invocation has no release directory yet. Release validation
-# compares these bootstrap constants with scripts/project.sh.
+# Bootstrap identity is checked by scripts/release.py.
 readonly PROJECT_NAME="Home Edge Infra"
 readonly PROJECT_SLUG="home-edge-infra"
 readonly PROJECT_OWNER="ih0r-d"
 readonly REPOSITORY="$PROJECT_OWNER/$PROJECT_SLUG"
-INSTALL_ROOT="/opt/$PROJECT_SLUG"
-RELEASES_ROOT="$INSTALL_ROOT/releases"
-CURRENT_LINK="$INSTALL_ROOT/current"
-CONFIG_ROOT="/etc/$PROJECT_SLUG"
-CONFIG_PATH="$CONFIG_ROOT/config.yaml"
-TAILSCALE_RUNTIME_ROOT="/run/$PROJECT_SLUG"
-TAILSCALE_KEY_PATH="$TAILSCALE_RUNTIME_ROOT/tailscale.auth-key"
-LOCK_PATH="/run/lock/$PROJECT_SLUG-install.lock"
-readonly LOG_ROOT="/var/log/$PROJECT_SLUG"
-readonly LEGACY_INSTALL_ROOT="/opt/home-pi-infra"
-readonly LEGACY_CONFIG_ROOT="/etc/home-pi-infra"
-readonly LEGACY_LOCK_PATH="/run/lock/home-pi-infra-install.lock"
-readonly UV_VERSION="0.11.6"
-readonly JUST_VERSION="1.59.0"
-
-version=""
-config_source=""
-tailscale_key_source=""
-lifecycle_operation="install"
-reuse_installed_release=false
-recovery_only=false
-verbose=false
-provisioning_started=false
-runner_started=false
-temporary_root=""
-staging_directory=""
-config_stage=""
-lock_stage=""
-temporary_key_created=false
-temporary_key_directory_created=false
-active_stage_pid=""
-active_reader_pid=""
-active_stage_group=false
-stage_output_directory=""
-operation_log=""
-temporary_link=""
-progress_plan=("System requirements" "Base tools" "Toolchain" "Release download" "Release integrity" "Release extraction" "Dependencies" "Configuration" "Bootstrap" "Readiness" "Activation")
-completed_stages=("")
-disabled_stages=("")
-current_stage=""
 
 usage() {
     cat <<'EOF'
-Usage: install.sh --version VERSION --config PATH [--tailscale-auth-key-file PATH] [--verbose]
+Usage: install.sh --version VERSION --config PATH [--release-dir PATH] [--tailscale-auth-key-file PATH] [--verbose]
        install.sh --recover
 EOF
 }
 
-fail() {
-    printf '%s installation failed: %s\n' "$PROJECT_NAME" "$1" >&2
-    exit 1
-}
+fail() { printf '%s installation failed: %s\n' "$PROJECT_NAME" "$1" >&2; exit 1; }
 
-cleanup_resources() {
-    if [[ -n "$active_stage_pid" ]]; then
-        if [[ "$active_stage_group" == true ]]; then
-            kill -TERM -- "-$active_stage_pid" 2>/dev/null || kill -TERM "$active_stage_pid" 2>/dev/null || true
-            local attempt
-            for ((attempt = 0; attempt < 10; attempt++)); do
-                kill -0 -- "-$active_stage_pid" 2>/dev/null || break
-                sleep 0.1
-            done
-            if ((attempt == 10)); then
-                kill -KILL -- "-$active_stage_pid" 2>/dev/null || true
-            fi
-        else
-            kill -TERM "$active_stage_pid" 2>/dev/null || true
-        fi
-        wait "$active_stage_pid" 2>/dev/null || true
-        active_stage_pid=""
-    fi
-    if [[ -n "$active_reader_pid" ]]; then
-        kill -TERM "$active_reader_pid" 2>/dev/null || true
-        wait "$active_reader_pid" 2>/dev/null || true
-        active_reader_pid=""
-    fi
-    if [[ -n "$stage_output_directory" && -d "$stage_output_directory" ]]; then
-        rm -rf -- "$stage_output_directory"
-        stage_output_directory=""
-    fi
-    if [[ "$temporary_key_created" == true ]]; then
-        rm -f -- "$TAILSCALE_KEY_PATH"
-        temporary_key_created=false
-    fi
-    if [[ "$temporary_key_directory_created" == true ]]; then
-        rmdir -- "$TAILSCALE_RUNTIME_ROOT"
-        temporary_key_directory_created=false
-    fi
-    if [[ -n "$lock_stage" ]]; then
-        rm -f -- "$lock_stage"
-        lock_stage=""
-    fi
-    if [[ -n "$config_stage" && -e "$config_stage" ]]; then
-        rm -f -- "$config_stage"
-        config_stage=""
-    fi
-    if [[ -n "$temporary_link" && -L "$temporary_link" ]]; then
-        rm -f -- "$temporary_link"
-    fi
-    if [[ -n "$staging_directory" && -d "$staging_directory" ]]; then
-        rm -rf -- "$staging_directory"
-        staging_directory=""
-    fi
-    if [[ -n "$temporary_root" && -d "$temporary_root" ]]; then
-        rm -rf -- "$temporary_root"
-        temporary_root=""
-    fi
-}
-
-mark_stage_complete() {
-    completed_stages+=("$1")
-    current_stage=""
-    printf '[OK] %s\n' "$1"
-}
-
-on_exit() {
-    local status=$?
-    trap - EXIT
-    trap '' HUP INT TERM
-    cleanup_resources || { (( status != 0 )) || status=1; }
-    if (( status != 0 )); then
-        local running_version
-        running_version=$(cat "$CURRENT_LINK/VERSION" 2>/dev/null || printf 'none')
-        if [[ "$runner_started" != true ]]; then
-            printf '[FAIL] %s failed during %s (exit %d).\n' "$lifecycle_operation" "${current_stage:-system requirements}" "$status" >&2
-        fi
-        printf 'Active version: %s\n' "$running_version" >&2
-        if [[ "$runner_started" != true && -n "$operation_log" && -f "$operation_log" ]]; then
-            printf 'Diagnostics: %s\n' "$operation_log" >&2
-        fi
-        if [[ "$provisioning_started" == true ]]; then
-            printf 'Provisioning may have partially changed system state. Review the failure before retrying.\n' >&2
-        fi
-    fi
-    exit "$status"
-}
-trap on_exit EXIT
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
-
+arguments=("$@")
+version="" config_source="" artifact_directory="" tailscale_key_source=""
+snapshot_target="" lifecycle_operation=install reuse_installed_release=false recovery_only=false verbose=false
 while (($#)); do
     case "$1" in
-        --version)
+        --version|--config|--tailscale-auth-key-file|--lifecycle-operation|--release-dir)
             (($# >= 2)) || { usage >&2; exit 2; }
-            version=$2
-            shift 2
-            ;;
-        --config)
-            (($# >= 2)) || { usage >&2; exit 2; }
-            config_source=$2
-            shift 2
-            ;;
-        --tailscale-auth-key-file)
-            (($# >= 2)) || { usage >&2; exit 2; }
-            tailscale_key_source=$2
-            shift 2
-            ;;
-        --lifecycle-operation)
-            (($# >= 2)) || { usage >&2; exit 2; }
-            lifecycle_operation=$2
-            shift 2
-            ;;
-        --reuse-installed-release)
-            reuse_installed_release=true
-            shift
-            ;;
+            case "$1" in
+                --version) version=$2 ;;
+                --config) config_source=$2 ;;
+                --tailscale-auth-key-file) tailscale_key_source=$2 ;;
+                --lifecycle-operation) lifecycle_operation=$2 ;;
+                --release-dir)
+                    [[ -n "$2" && -z "$artifact_directory" ]] || { usage >&2; exit 2; }
+                    artifact_directory=$2 ;;
+            esac
+            shift 2 ;;
         --recover)
-            [[ $# == 1 && -z "$version$config_source$tailscale_key_source"
-                && "$lifecycle_operation" == install && "$reuse_installed_release" == false
-                && "$verbose" == false && "$recovery_only" == false ]] || { usage >&2; exit 2; }
-            recovery_only=true
-            shift
-            ;;
-        --verbose)
-            verbose=true
-            shift
-            ;;
-        --help|-h)
-            usage
-            exit 0
-            ;;
-        *)
-            usage >&2
-            fail "unknown argument: $1"
-            ;;
+            [[ $# == 1 && -z "$version$config_source$tailscale_key_source$artifact_directory" &&
+                "$lifecycle_operation" == install && "$reuse_installed_release" == false &&
+                "$verbose" == false ]] || { usage >&2; exit 2; }
+            recovery_only=true; shift ;;
+        --reuse-installed-release) reuse_installed_release=true; shift ;;
+        --verbose) verbose=true; shift ;;
+        --help|-h) usage; exit 0 ;;
+        *) usage >&2; fail "unknown argument: $1" ;;
     esac
 done
-
-[[ "$lifecycle_operation" == install || "$lifecycle_operation" == update || "$lifecycle_operation" == rollback ]] \
-    || fail "invalid internal lifecycle operation"
-if [[ "$lifecycle_operation" == rollback ]]; then
-    [[ "$reuse_installed_release" == true ]] || fail "rollback requires a previously installed release"
-else
-    [[ "$reuse_installed_release" == false ]] || fail "installed release reuse is only valid for rollback"
-fi
 
 if [[ "$recovery_only" == false ]]; then
     [[ -n "$version" ]] || { usage >&2; fail "--version is required"; }
     [[ -n "$config_source" ]] || { usage >&2; fail "--config is required"; }
-    semver_pattern='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
-    [[ "$version" =~ $semver_pattern ]] || fail "invalid release version"
-    version_core=${version%%[-+]*}
-    version_suffix=${version#"$version_core"}
-    if [[ "$version_suffix" == -* ]]; then
-        prerelease=${version_suffix#-}
-        prerelease=${prerelease%%+*}
-        IFS=. read -r -a prerelease_identifiers <<< "$prerelease"
-        for prerelease_identifier in "${prerelease_identifiers[@]}"; do
-            if [[ "$prerelease_identifier" =~ ^[0-9]+$ && ${#prerelease_identifier} -gt 1 && "$prerelease_identifier" == 0* ]]; then
-                fail "numeric SemVer prerelease identifiers cannot have leading zeroes"
-            fi
-        done
-    fi
+    valid_release_version "$version" || fail "invalid release version"
+    case "${version#"${version%%[-+]*}"}" in
+        -snapshot|-snapshot.*|-snapshot+*)
+            [[ -n "$artifact_directory" ]] || fail "snapshots require --release-dir"
+            snapshot_target=${version%-snapshot.*} ;;
+    esac
 fi
 
 [[ "$EUID" -eq 0 ]] || fail "run the installer through sudo as root"
-if [[ "$recovery_only" == false ]]; then
-    [[ -r "$config_source" && -f "$config_source" && ! -L "$config_source" ]] \
-        || fail "the supplied configuration must be a readable regular file, not a symbolic link"
-    if [[ -n "$tailscale_key_source" ]]; then
-        [[ -r "$tailscale_key_source" && -s "$tailscale_key_source" && -f "$tailscale_key_source" && ! -L "$tailscale_key_source" ]] \
-            || fail "the Tailscale key must be a readable regular file, not a symbolic link"
-    fi
-fi
 
-[[ -r /etc/os-release ]] || fail "cannot identify the operating system"
-# shellcheck disable=SC1091
-. /etc/os-release
-[[ "${ID:-}" == ubuntu && "${VERSION_ID:-}" == 24.04 ]] \
-    || fail "Ubuntu Server 24.04 is required"
-for installer_tool in /usr/bin/dpkg /usr/bin/uname /usr/bin/flock; do
-    require_installer_tool "$installer_tool"
-done
-[[ "$(/usr/bin/dpkg --print-architecture)" == arm64 && "$(/usr/bin/uname -m)" == aarch64 ]] \
-    || fail "ARM64/aarch64 is required"
-
-legacy_layout=false
+INSTALL_ROOT="/opt/$PROJECT_SLUG"
+LEGACY_INSTALL_ROOT=/opt/home-pi-infra
+LEGACY_LOCK_PATH=/run/lock/home-pi-infra-install.lock
+recovery_root=$INSTALL_ROOT
+LOCK_PATH="/run/lock/$PROJECT_SLUG-install.lock"
 if [[ -e "$LEGACY_INSTALL_ROOT/current" || -L "$LEGACY_INSTALL_ROOT/current" ]]; then
-    legacy_layout=true
+    recovery_root=$LEGACY_INSTALL_ROOT
     LOCK_PATH=$LEGACY_LOCK_PATH
 fi
-acquire_lifecycle_lock "$LOCK_PATH"
-recovery_root=$INSTALL_ROOT
-[[ "$legacy_layout" != true ]] || recovery_root=$LEGACY_INSTALL_ROOT
-recovery_helper=""
-if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]%/*}/scripts/hei-activation.py" ]]; then
-    recovery_helper="$(cd -- "${BASH_SOURCE[0]%/*}" && pwd -P)/scripts/hei-activation.py"
-fi
+active_release=$(readlink -f -- "$recovery_root/current" 2>/dev/null) || active_release=""
+temporary_root="" payload="" lock_stage="" bootstrap_pid=""
+bootstrap_cleanup() {
+    if [[ -n "$bootstrap_pid" ]]; then
+        # The cold path tracks curl directly. Release stages own their groups.
+        kill -KILL "$bootstrap_pid" 2>/dev/null || true
+        wait "$bootstrap_pid" 2>/dev/null || true
+    fi
+    [[ -z "$lock_stage" ]] || rm -f -- "$lock_stage"
+    [[ -z "$temporary_root" ]] || rm -rf -- "$temporary_root"
+}
+trap bootstrap_cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+lock_selected_lifecycle() {
+    local locked_root=$INSTALL_ROOT locked_active
+    acquire_lifecycle_lock "$LOCK_PATH"
+    [[ ! -e "$LEGACY_INSTALL_ROOT/current" && ! -L "$LEGACY_INSTALL_ROOT/current" ]] || locked_root=$LEGACY_INSTALL_ROOT
+    locked_active=$(readlink -f -- "$recovery_root/current" 2>/dev/null) || locked_active=""
+    [[ "$locked_root" == "$recovery_root" && "$locked_active" == "$active_release" ]] ||
+        fail "the active release changed; retry this operation"
+}
+
 if [[ "$recovery_only" == true ]]; then
-    recover_pending_activation "$recovery_root" "$recovery_helper"
+    lock_selected_lifecycle
+    recover_pending_activation "$recovery_root"
+    if [[ -e "$recovery_root/current" || -L "$recovery_root/current" ]]; then
+        deployment=$(active_deployment "$recovery_root/current") ||
+            fail "the active release has invalid or untrusted deployment metadata"
+        printf 'Active version: %s\n' "${deployment%% *}"
+    fi
     printf '[OK] No pending operator interface recovery\n'
     exit 0
 fi
-if [[ "$legacy_layout" == true ]]; then
-    [[ ! -L "$INSTALL_ROOT" && -d "$INSTALL_ROOT" && "$(stat -c '%u' "$INSTALL_ROOT")" == 0 ]] \
-        || fail "run the first migration via sudo just update 0.1.6"
-    [[ -L "$RELEASES_ROOT" && "$(readlink "$RELEASES_ROOT")" == "$LEGACY_INSTALL_ROOT/releases" \
-        && -L "$CURRENT_LINK" && "$(readlink "$CURRENT_LINK")" == "$LEGACY_INSTALL_ROOT/current" \
-        && -L "$CONFIG_ROOT" && "$(readlink "$CONFIG_ROOT")" == "$LEGACY_CONFIG_ROOT" ]] \
-        || fail "the legacy migration paths are incomplete or conflict with existing paths"
-    INSTALL_ROOT=$LEGACY_INSTALL_ROOT
-    RELEASES_ROOT="$INSTALL_ROOT/releases"
-    CURRENT_LINK="$INSTALL_ROOT/current"
-    CONFIG_ROOT=$LEGACY_CONFIG_ROOT
-    CONFIG_PATH="$CONFIG_ROOT/config.yaml"
-    TAILSCALE_RUNTIME_ROOT=/run/home-pi-infra
-    TAILSCALE_KEY_PATH="$TAILSCALE_RUNTIME_ROOT/tailscale.auth-key"
+
+runtime_root=""
+if [[ -L "$recovery_root/current" && "${active_release%/*}" == "$recovery_root/releases" &&
+    ( -e "$active_release/installer" || -L "$active_release/installer" ) ]]; then
+    active_installer="$active_release/install.sh"
+    trusted_installer_path "$active_installer" file || fail "the active release installer is unsafe"
+    if [[ -z "${BASH_SOURCE[0]:-}" || ! "${BASH_SOURCE[0]}" -ef "$active_installer" ]]; then
+        exec /bin/bash -p "$active_installer" "${arguments[@]}"
+    fi
+    runtime_root=$active_release
 fi
 
-active_version=none
-if [[ -e "$CURRENT_LINK" || -L "$CURRENT_LINK" ]]; then
-    [[ -L "$CURRENT_LINK" ]] || fail "the current release path exists and is not a symbolic link"
-    active_path=$(readlink -f -- "$CURRENT_LINK") || fail "the current release link is invalid"
-    if [[ "${active_path%/*}" != "$RELEASES_ROOT" ]] ||
-        ! trusted_installer_path "$active_path/VERSION" file; then
-        fail "the current release must point to a trusted version under $RELEASES_ROOT"
-    fi
-    active_version=$(cat -- "$active_path/VERSION")
-    [[ "$active_version" =~ $semver_pattern && "$active_version" == "${active_path##*/}" ]] ||
-        fail "the active release version does not match its directory"
-fi
-if [[ "$lifecycle_operation" == rollback ]]; then
-    hei_rollback_target_supported "$active_version" "$version" ||
-        fail "rollback from v$active_version to v$version is unsupported. Keep the active release or use a verified update."
-elif [[ "$active_version" != none ]] && hei_version_precedes "$version" "$active_version"; then
-    fail "install and update cannot downgrade v$active_version to v$version. Use rollback with a verified compatible target."
-fi
-release_directory="$RELEASES_ROOT/$version"
-if [[ "$reuse_installed_release" == true ]]; then
-    for metadata in VERSION .release.sha256; do
-        trusted_installer_path "$release_directory/$metadata" file ||
-            fail "release v$version is not installed with trusted verification metadata"
-    done
-    [[ "$(<"$release_directory/VERSION")" == "$version" ]] ||
-        fail "installed release version does not match $version"
-    [[ "$(<"$release_directory/.release.sha256")" =~ ^[0-9a-fA-F]{64}$ ]] ||
-        fail "installed release marker is invalid"
-    trusted_installer_path "$release_directory/scripts/hei-activation.py" file ||
-        fail "the target activation helper is unavailable or unsafe"
-    require_installer_tool "$release_directory/scripts/run-stage.sh"
-    require_installer_tool "$release_directory/.venv/bin/ansible-playbook"
-fi
-recover_pending_activation "$recovery_root" "$recovery_helper"
-
-[[ ! -L $LOG_ROOT ]] || fail "the operation log directory cannot be a symbolic link"
-if [[ ! -e $LOG_ROOT ]]; then
-    install -d -o root -g root -m 0700 "$LOG_ROOT"
-fi
-[[ -d $LOG_ROOT && "$(stat -c '%u' "$LOG_ROOT")" == 0 ]] \
-    || fail "the operation log directory must be a root-owned directory"
-log_directory_mode=$(stat -c '%a' "$LOG_ROOT")
-(( (8#$log_directory_mode & 0022) == 0 )) || fail "the operation log directory cannot be group/world writable"
-find "$LOG_ROOT" -maxdepth 1 -type f -name '*.log' -mtime +30 -delete
-operation_log=$(mktemp "$LOG_ROOT/$lifecycle_operation-$(date -u +%Y%m%dT%H%M%SZ).XXXXXX")
-mv -- "$operation_log" "$operation_log.log"
-operation_log+=.log
-printf '%s %s v%s started\n' "$(date -u +%FT%TZ)" "$lifecycle_operation" "$version" >>"$operation_log"
-run_compact() {
-    local label=$1
-    local status=0
-    shift
-    current_stage=$label
-    printf '[RUN] %s\n' "$label"
-    stage_output_directory=$(mktemp -d "/tmp/$PROJECT_SLUG-stage.XXXXXX")
-    local stage_output_fifo="$stage_output_directory/output"
-    mkfifo -m 0600 "$stage_output_fifo"
-    if [[ "$verbose" == true ]]; then
-        tee -a "$operation_log" <"$stage_output_fifo" 9>&- &
-    else
-        while IFS= read -r stage_output_line; do
-            printf '%s\n' "$stage_output_line" >>"$operation_log"
-            case "$stage_output_line" in
-                '[WARN]'*|*WARNING*|*Warning*|*warning*|*'W: '*|*ERROR*|*Error*|*error*|*'E: '*|*FAILED*|*fatal:*|*'installation failed:'*)
-                    printf '%s\n' "$stage_output_line" >&2
-                    ;;
-            esac
-        done <"$stage_output_fifo" 9>&- &
-    fi
-    active_reader_pid=$!
-    # A job group includes shell functions and all subprocesses of early stages.
-    set -m
-    "$@" >"$stage_output_fifo" 2>&1 9>&- &
-    active_stage_pid=$!
-    active_stage_group=true
-    set +m
-    wait "$active_stage_pid" || status=$?
-    wait "$active_reader_pid" || true
-    active_stage_pid=""
-    active_stage_group=false
-    active_reader_pid=""
-    rm -f -- "$stage_output_fifo"
-    rmdir -- "$stage_output_directory"
-    stage_output_directory=""
-    if ((status == 0)); then
-        mark_stage_complete "$label"
-    else
-        return "$status"
-    fi
-}
-case "$lifecycle_operation" in
-    install) operation_display=Install; printf '%s | Installing v%s\n' "$PROJECT_NAME" "$version" ;;
-    update) operation_display=Update; printf '%s | Updating v%s -> v%s\n' "$PROJECT_NAME" "$active_version" "$version" ;;
-    rollback) operation_display=Rollback; printf '%s | Rolling back v%s -> v%s\n' "$PROJECT_NAME" "$active_version" "$version" ;;
-esac
-export DEBIAN_FRONTEND=noninteractive
-mark_stage_complete "System requirements"
-apt_failure_is_transient() {
-    local line found=false pending=false
-    local transient='File has unexpected size|Mirror sync in progress|Temporary failure resolving|Could not resolve|Connection timed out|Connection failed|Could not connect| (500|502|503|504) (Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout)'
-    local permanent='NO_PUBKEY|EXPKEYSIG|BADSIG|not signed|invalid signature|signatures could not be verified|[Cc]ertificate verification failed|Hash Sum mismatch|does not have a Release file|Malformed entry|Conflicting values|Sub-process .* returned an error code'
-    while IFS= read -r line; do
-        [[ ! "$line" =~ $permanent ]] || return 1
-        case "$line" in
-            'E: Some index files failed to download.'*|'E: Unable to fetch some archives,'*) continue ;;
-        esac
-        if [[ "$line" =~ $transient ]]; then
-            found=true
-            pending=false
-        elif [[ "$line" == Err:* && "$pending" == false ]]; then
-            # APT prints the cause on the following indented line.
-            pending=true
-        elif [[ "$line" == E:* || "$line" == W:* || "$line" == Err:* || "$line" == dpkg:* || "$line" == [Ee]rror:* || "$pending" == true ]]; then
-            return 1
-        fi
-    done <<< "$1"
-    [[ "$found" == true && "$pending" == false ]]
-}
-
-retry_apt() {
-    local attempt status output
-    for attempt in 1 2 3; do
-        status=0
-        output=$(LC_ALL=C "$@" 2>&1) || status=$?
-        [[ -z "$output" ]] || printf '%s\n' "$output"
-        ((status != 0)) || return 0
-        if ((status != 100 || attempt == 3)) || ! apt_failure_is_transient "$output"; then
-            return "$status"
-        fi
-        printf '[WARN] Temporary package repository failure. Retrying (%d/3)...\n' "$((attempt + 1))"
-        sleep "$attempt"
-    done
-}
-prepare_base_tools() {
-    local package
-    for package in ca-certificates curl python3 python3-venv util-linux; do
-        if [[ "$(dpkg-query -W -f='${Status}' "$package" 2>/dev/null)" != 'install ok installed' ]]; then
-            retry_apt apt-get update -o APT::Update::Error-Mode=any || return "$?"
-            retry_apt apt-get install --yes --no-install-recommends ca-certificates curl python3 python3-venv util-linux
-            return "$?"
-        fi
-    done
-}
-if [[ "$reuse_installed_release" == true ]]; then
-    disabled_stages+=("Base tools")
-else
-    run_compact "Base tools" prepare_base_tools
-fi
-
-prepare_toolchain() {
-    local uv_path
-    uv_path=$(type -P uv) || uv_path=
-    if [[ -n "$uv_path" ]]; then
-        require_installer_tool "$uv_path"
-    fi
-    if [[ -z "$uv_path" || "$("$uv_path" --version | awk '{print $2}')" != "$UV_VERSION" ]]; then
-        [[ "$reuse_installed_release" == false ]] || fail "the required uv version is unavailable"
-        curl --fail --silent --show-error --location "https://astral.sh/uv/${UV_VERSION}/install.sh" \
-            | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh
-        uv_path=/usr/local/bin/uv
-    fi
-    require_installer_tool "$uv_path"
-    if [[ ! -e /usr/local/bin/just && ! -L /usr/local/bin/just ]]; then
-        [[ "$reuse_installed_release" == false ]] || fail "native Just is unavailable"
-        curl --fail --silent --show-error --location https://just.systems/install.sh \
-            | bash -s -- --tag "$JUST_VERSION" --to /usr/local/bin
-    fi
-    [[ "$("$uv_path" --version | awk '{print $2}')" == "$UV_VERSION" ]] || fail "could not install the required uv version"
-    require_installer_tool /usr/local/bin/just
-    [[ "$(/usr/local/bin/just --version | awk '{print $2}')" == "$JUST_VERSION" ]] \
-        || fail "the existing Just command has a different version and was preserved"
-}
-run_compact "Toolchain" prepare_toolchain
-
-ensure_root_directory() {
-    local directory=$1
-    local mode
-    if [[ -L "$directory" ]]; then
-        fail "installation directory cannot be a symbolic link: $directory"
-    fi
-    if [[ -e "$directory" ]]; then
-        [[ -d "$directory" ]] || fail "installation path is not a directory: $directory"
-        [[ "$(stat -c '%u' -- "$directory")" == 0 ]] || fail "installation directory must be root-owned: $directory"
-        mode=$(stat -c '%a' -- "$directory")
-        (( (8#$mode & 0022) == 0 )) || fail "installation directory cannot be group/world writable: $directory"
-    else
-        install -d -o root -g root -m 0755 -- "$directory"
-    fi
-}
-
-prepare_release_dependencies() {
-    cd "$1"
-    # Use the target release's recipe without starting a second operation log.
-    ANSIBLE_COLLECTIONS_PATH="$1/ansible/collections" HOME_EDGE_INFRA_PARENT_LOG="$operation_log" \
-        /usr/local/bin/just dependencies "$2"
-}
-
-ensure_root_directory /opt
-ensure_root_directory "$INSTALL_ROOT"
-ensure_root_directory "$RELEASES_ROOT"
-ensure_root_directory /etc
-ensure_root_directory "$CONFIG_ROOT"
-
-if [[ "$reuse_installed_release" == true ]]; then
-    disabled_stages+=("Release download" "Release extraction")
-    completed_stages+=("Release integrity")
-else
-temporary_root=$(mktemp -d "/tmp/$PROJECT_SLUG-install.XXXXXX")
 archive_name="$PROJECT_SLUG-${version}.tar.gz"
 manifest_name=SHA256SUMS
-[[ "$version" != 0.1.6 ]] || manifest_name=SHA256SUMS.edge
-release_url="https://github.com/${REPOSITORY}/releases/download/v${version}"
-download_release() {
-    curl --fail --silent --show-error --location --retry 3 \
-        "$release_url/$archive_name" --output "$temporary_root/$archive_name"
-    curl --fail --silent --show-error --location --retry 3 \
-        "$release_url/$manifest_name" --output "$temporary_root/SHA256SUMS"
-}
-run_compact "Release download" download_release
-
-verify_release_integrity() {
-    (cd "$temporary_root" && sha256sum --check --strict verified.SHA256SUMS)
-}
-
-[[ "$(awk 'END { print NR }' "$temporary_root/SHA256SUMS")" == 1 ]] \
-    || fail "release checksum manifest must contain exactly one entry"
-read -r archive_digest listed_archive extra_checksum_field < "$temporary_root/SHA256SUMS"
-[[ "$archive_digest" =~ ^[0-9a-fA-F]{64}$ && "$listed_archive" == "$archive_name" && -z "${extra_checksum_field:-}" ]] \
-    || fail "release checksum manifest does not match the requested archive"
-printf '%s  %s\n' "$archive_digest" "$archive_name" > "$temporary_root/verified.SHA256SUMS"
-run_compact "Release integrity" verify_release_integrity
-
-staging_directory=$(mktemp -d "$RELEASES_ROOT/.staging-${version}.XXXXXX")
 archive_prefix="$PROJECT_SLUG-${version}"
-# v0.1.6 uses the same verified bytes for both published asset names.
-[[ "$version" != 0.1.6 ]] || archive_prefix="home-pi-infra-${version}"
-LC_ALL=C tar --quoting-style=escape -tzf "$temporary_root/$archive_name" > "$temporary_root/archive-paths"
-LC_ALL=C tar --quoting-style=escape -tvzf "$temporary_root/$archive_name" > "$temporary_root/archive-details"
-while IFS= read -r archive_path; do
-    [[ "$archive_path" != /* && "$archive_path" != *\\* && "$archive_path" != *//* ]] \
-        || fail "release archive contains an unsafe path"
-    normalized_path=${archive_path%/}
-    [[ "$normalized_path" == "$archive_prefix" || "$normalized_path" == "$archive_prefix/"* ]] \
-        || fail "release archive contains a path outside its version directory"
-    case "/$normalized_path/" in
-        */../*|*/./*) fail "release archive contains an unsafe path component" ;;
-    esac
-done < "$temporary_root/archive-paths"
-[[ "$(grep -Fxc "$archive_prefix/" "$temporary_root/archive-paths")" == 1 ]] \
-    || fail "release archive must contain exactly one version root directory"
-LC_ALL=C sort "$temporary_root/archive-paths" | uniq -d > "$temporary_root/archive-duplicates"
-[[ ! -s "$temporary_root/archive-duplicates" ]] || fail "release archive contains duplicate paths"
-while IFS= read -r archive_detail; do
-    archive_type=${archive_detail:0:1}
-    [[ "$archive_type" == d || "$archive_type" == - ]] \
-        || fail "release archive contains a symbolic link or special file"
-done < "$temporary_root/archive-details"
-LC_ALL=C awk '$1 ~ /^[-d]/ { total += $3 } END { exit total > 1073741824 }' \
-    "$temporary_root/archive-details" \
-    || fail "release archive expands beyond the 1 GiB safety limit"
-extract_release_archive() {
-    (umask 022; tar --no-same-owner --no-same-permissions --strip-components=1 \
-        -xzf "$temporary_root/$archive_name" -C "$staging_directory")
+if [[ "$version" == 0.1.6 ]]; then
+    manifest_name=SHA256SUMS.edge
+    archive_prefix="home-pi-infra-${version}"
+fi
+release_input_stage="Release download"
+if [[ -n "$artifact_directory" ]]; then
+    release_input_stage="Local release artifacts"
+    artifact_directory=${artifact_directory%/}
+    [[ "$artifact_directory" == /* && "$artifact_directory" == "$(readlink -f -- "$artifact_directory")" ]] &&
+        trusted_installer_path "$artifact_directory/$archive_name" file &&
+        trusted_installer_path "$artifact_directory/$manifest_name" file ||
+        fail "local artifacts must use a physical, root-owned path without group or world write access"
+fi
+
+prepare_archive_workspace() {
+    temporary_root=$(mktemp -d "/tmp/$PROJECT_SLUG-install.XXXXXX")
+    payload="$temporary_root/release"
 }
-run_compact "Release extraction" extract_release_archive
-chmod 0755 -- "$staging_directory"
 
-[[ -f "$staging_directory/VERSION" && "$(cat "$staging_directory/VERSION")" == "$version" ]] \
-    || fail "release archive VERSION does not match the requested version"
-python3 "$staging_directory/scripts/release.py" --tag "v$version" >>"$operation_log"
-
-archive_digest=$(awk '{print $1}' "$temporary_root/verified.SHA256SUMS")
-printf '%s\n' "$archive_digest" > "$staging_directory/.release.sha256"
-if [[ -e "$release_directory" || -L "$release_directory" ]]; then
-    [[ -d "$release_directory" && ! -L "$release_directory" ]] \
-        || fail "the requested release path exists but is not a physical directory"
-    ensure_root_directory "$release_directory"
-    [[ -f "$release_directory/.release.sha256" && ! -L "$release_directory/.release.sha256" ]] \
-        || fail "the requested release already exists without a verified installer marker"
-    [[ "$(cat "$release_directory/.release.sha256")" == "$archive_digest" ]] \
-        || fail "the requested release directory contains different content; it was preserved"
-    rm -rf -- "$staging_directory"
-    staging_directory=""
-else
-    mv -- "$staging_directory" "$release_directory"
-    staging_directory=""
-fi
-fi
-
-if [[ "$reuse_installed_release" == false ]]; then
-    run_compact "Dependencies" prepare_release_dependencies "$release_directory" "$verbose"
-else
-    disabled_stages+=("Dependencies")
-fi
-
-sync_options=()
-if [[ "$reuse_installed_release" == true ]]; then
-    sync_options=(--no-sync)
-fi
-current_stage="Configuration"
-printf '[RUN] %s\n' "$current_stage"
-config_stage=$(mktemp "$CONFIG_ROOT/.config.yaml.XXXXXX")
-install -o root -g root -m 0600 -- "$config_source" "$config_stage"
-(
-    cd "$release_directory"
-    ANSIBLE_COLLECTIONS_PATH="$release_directory/ansible/collections" \
-        uv run ${sync_options[@]+"${sync_options[@]}"} --project "$release_directory" --locked python scripts/validate-config.py --host-config "$config_stage" >>"$operation_log" 9>&-
-)
-if [[ -e "$CONFIG_PATH" || -L "$CONFIG_PATH" ]]; then
-    [[ -f "$CONFIG_PATH" && ! -L "$CONFIG_PATH" ]] || fail "the existing host configuration is not a physical regular file"
-    cmp -s -- "$config_stage" "$CONFIG_PATH" \
-        || fail "a different host configuration already exists; it was preserved"
-    rm -f -- "$config_stage"
-    config_stage=""
-else
-    mv -- "$config_stage" "$CONFIG_PATH"
-    config_stage=""
-fi
-if [[ -n "$tailscale_key_source" ]]; then
-    if [[ -L "$TAILSCALE_RUNTIME_ROOT" ]]; then
-        fail "Tailscale runtime directory cannot be a symbolic link"
-    elif [[ -e "$TAILSCALE_RUNTIME_ROOT" ]]; then
-        [[ -d "$TAILSCALE_RUNTIME_ROOT" ]] || fail "Tailscale runtime path is not a directory"
-        [[ "$(stat -c '%u' -- "$TAILSCALE_RUNTIME_ROOT")" == 0 ]] \
-            || fail "Tailscale runtime directory must be root-owned"
-        [[ "$(stat -c '%a' -- "$TAILSCALE_RUNTIME_ROOT")" == 700 ]] \
-            || fail "Tailscale runtime directory must have mode 0700"
-    else
-        temporary_key_directory_created=true
-        install -d -o root -g root -m 0700 -- "$TAILSCALE_RUNTIME_ROOT"
+download_artifact() {
+    local status=0
+    local -a request=(/usr/bin/curl -q --proto '=https' --proto-redir '=https' --fail --silent --show-error
+        --location --retry 3 "$1" --output "$2")
+    if [[ -n "$runtime_root" ]]; then
+        # The release stage already owns the process group.
+        "${request[@]}"
+        return
     fi
-    [[ ! -e "$TAILSCALE_KEY_PATH" && ! -L "$TAILSCALE_KEY_PATH" ]] \
-        || fail "a Tailscale authentication key already exists at the runtime path"
-    temporary_key_created=true
-    install -o root -g root -m 0600 -- "$tailscale_key_source" "$TAILSCALE_KEY_PATH"
-fi
-mark_stage_complete "Configuration"
+    "${request[@]}" &
+    bootstrap_pid=$!
+    wait "$bootstrap_pid" || status=$?
+    bootstrap_pid=""
+    return "$status"
+}
 
-provisioning_started=true
-current_stage="Infrastructure provisioning"
-stage_plan=$(IFS=,; printf '%s' "${progress_plan[*]}")
-completed_stage_csv=$(IFS=,; printf '%s' "${completed_stages[*]}")
-disabled_stage_csv=$(IFS=,; printf '%s' "${disabled_stages[*]}")
-completed_stage_csv=${completed_stage_csv#,}
-disabled_stage_csv=${disabled_stage_csv#,}
-export ANSIBLE_COLLECTIONS_PATH="$release_directory/ansible/collections"
-stage_runner="$release_directory/scripts/run-stage.sh"
-runner_options=()
-activation_command=(true)
-if [[ ! -f "$release_directory/scripts/hei-activation.py" ]]; then
-    temporary_link="$INSTALL_ROOT/.current-${version}-$$"
-    activation_command=(bash -c "ln -s -- \"\$1\" \"\$2\" && mv -Tf -- \"\$2\" \"\$3\"" _
-        "$release_directory" "$temporary_link" "$CURRENT_LINK")
+fetch_archive() {
+    local release_url="https://github.com/${REPOSITORY}/releases/download/v${version}"
+    if [[ -n "$artifact_directory" ]]; then
+        cp -- "$artifact_directory/$archive_name" "$temporary_root/$archive_name"
+        cp -- "$artifact_directory/$manifest_name" "$temporary_root/SHA256SUMS"
+    else
+        require_installer_tool /usr/bin/curl
+        download_artifact "$release_url/$archive_name" "$temporary_root/$archive_name"
+        download_artifact "$release_url/$manifest_name" "$temporary_root/SHA256SUMS"
+    fi
+}
+
+verify_archive() {
+    local archive_digest listed_archive extra_checksum_field archive_error
+    [[ "$(awk 'END { print NR }' "$temporary_root/SHA256SUMS")" == 1 ]] \
+        || fail "release checksum manifest must contain exactly one entry"
+    read -r archive_digest listed_archive extra_checksum_field < "$temporary_root/SHA256SUMS"
+    [[ "$archive_digest" =~ ^[0-9a-fA-F]{64}$ && "$listed_archive" == "$archive_name" && -z "${extra_checksum_field:-}" ]] \
+        || fail "release checksum manifest does not match the requested archive"
+    printf '%s  %s\n' "$archive_digest" "$archive_name" > "$temporary_root/verified.SHA256SUMS"
+    (cd "$temporary_root" && sha256sum --check --strict verified.SHA256SUMS) || fail "release checksum verification failed"
+
+    mkdir -- "$payload"
+    LC_ALL=C tar --quoting-style=escape -tzf "$temporary_root/$archive_name" > "$temporary_root/archive-paths"
+    LC_ALL=C tar --quoting-style=escape -tvzf "$temporary_root/$archive_name" > "$temporary_root/archive-details"
+    archive_error=$(LC_ALL=C awk -v prefix="$archive_prefix" '
+        function error(message) { print "release archive " message; failed=1; exit }
+        FILENAME == ARGV[1] {
+            if ($0 ~ /^\// || index($0, "\\") || index($0, "//")) error("contains an unsafe path")
+            roots += ($0 == prefix "/")
+            path = $0
+            sub(/\/$/, "", path)
+            if (path != prefix && index(path, prefix "/") != 1) error("contains a path outside its version directory")
+            if (("/" path "/") ~ /\/\.\.?\//) error("contains an unsafe path component")
+            if (seen[path]++) error("contains duplicate paths")
+            next
+        }
+        $1 !~ /^[-d]/ { error("contains a symbolic link or special file") }
+        { size += $3 }
+        END {
+            if (failed) exit
+            if (roots != 1) print "release archive must contain exactly one version root directory"
+            else if (size > 1073741824) print "release archive expands beyond the 1 GiB safety limit"
+        }
+    ' "$temporary_root/archive-paths" "$temporary_root/archive-details")
+    [[ -z "$archive_error" ]] || fail "$archive_error"
+    (umask 022; tar --no-same-owner --no-same-permissions --strip-components=1 \
+        -xzf "$temporary_root/$archive_name" -C "$payload")
+    chmod 0755 -- "$payload"
+    [[ -f "$payload/installer/main.sh" ]] ||
+        fail "this archive requires its corresponding historical installer"
+    [[ -s "$payload/VERSION" ]] || fail "release archive lacks VERSION"
+    if [[ -z "$snapshot_target" ]]; then
+        [[ "$(<"$payload/VERSION")" == "$version" && ! -e "$payload/.hei-snapshot" ]] ||
+            fail "release archive VERSION does not match the requested version or contains snapshot metadata"
+    else
+        [[ ! -e "$payload/.release.sha256" ]] &&
+            grep -Fxq 'readonly PROJECT_SNAPSHOT_FORMAT=1' "$payload/scripts/project.sh" ||
+            fail "snapshot archive has incompatible source version or installer metadata"
+        hei_snapshot_commit "$payload" "$version" >/dev/null ||
+            fail "snapshot archive metadata does not match the requested deployment identity"
+    fi
+}
+
+if [[ -z "$runtime_root" ]]; then
+    [[ "$reuse_installed_release" == false ]] || fail "rollback requires the active release installer"
+    prepare_archive_workspace
+    fetch_archive
+    verify_archive
+    runtime_root=$payload
 fi
-if [[ -f "${stage_runner%/*}/stage-progress.py" ]]; then
-    runner_options=(--elapsed "$SECONDS")
-fi
-runner_started=true
-"$stage_runner" "$operation_display v$version" "$verbose" "$release_directory/ansible" \
-    --plan "$stage_plan" --completed "$completed_stage_csv" \
-    --disabled "$disabled_stage_csv" --log-file "$operation_log" --continuation ${runner_options[@]+"${runner_options[@]}"} \
-    --run Bootstrap -- uv run ${sync_options[@]+"${sync_options[@]}"} --project "$release_directory" --locked ansible-playbook playbooks/bootstrap.yaml \
-    --run Readiness -- uv run ${sync_options[@]+"${sync_options[@]}"} --project "$release_directory" --locked ansible-playbook playbooks/deploy.yaml \
-    --run Activation -- "${activation_command[@]}" &
-active_stage_pid=$!
-stage_status=0
-wait "$active_stage_pid" || stage_status=$?
-active_stage_pid=""
-((stage_status == 0)) || exit "$stage_status"
-cleanup_resources
-trap - EXIT HUP INT TERM
+
+# shellcheck source=installer/main.sh
+trusted_installer_path "$runtime_root/installer/main.sh" file "$temporary_root" ||
+    fail "unsafe release installer module: $runtime_root/installer/main.sh"
+source "$runtime_root/installer/main.sh"

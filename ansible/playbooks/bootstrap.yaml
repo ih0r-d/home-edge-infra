@@ -55,7 +55,7 @@
           ansible.builtin.assert:
             that:
               - hei_target_ufw.rc == 0
-              - hei_target_ufw.stdout is search('(?m)^Status: active$')
+              - "hei_target_ufw.stdout is search('(?m)^Status: active$')"
             fail_msg: The managed firewall is unavailable or inactive. Run sudo hei apply security first.
             quiet: true
 

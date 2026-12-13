@@ -3,8 +3,50 @@
 set -Eeuo pipefail
 umask 077
 
+# Validate the first library before it can supply any trust checks.
+project_library_is_trusted() {
+    local caller=$1 path=$2 metadata owner mode expected_owner release
+    local installed=false
+    if [[ "$caller" == /opt/home-edge-infra/* || "$caller" == /opt/home-pi-infra/* ||
+        "$path" == /opt/home-edge-infra/* || "$path" == /opt/home-pi-infra/* ]]; then
+        release=${path%/scripts/project.sh}
+        [[ "${release%/*}" == /opt/home-edge-infra/releases || "${release%/*}" == /opt/home-pi-infra/releases ]] ||
+            return 1
+        installed=true
+        expected_owner=0
+    else
+        # A directly selected checkout can belong to its developer.
+        expected_owner=$(/usr/bin/stat -c '%u' -- "${path%/*}" 2>/dev/null ||
+            /usr/bin/stat -f '%u' -- "${path%/*}") || return 1
+    fi
+    [[ -f "$path" ]] || return 1
+    while :; do
+        [[ ! -L "$path" ]] || return 1
+        metadata=$(/usr/bin/stat -c '%u %a' -- "$path" 2>/dev/null ||
+            /usr/bin/stat -f '%u %Lp' -- "$path") || return 1
+        read -r owner mode <<< "$metadata"
+        [[ "$owner" == "$expected_owner" || "$owner" == 0 ]] && (( (8#$mode & 0022) == 0 )) || return 1
+        [[ "$path" != / && ( "$installed" == true || "${path##*/}" != scripts ) ]] || return 0
+        path=${path%/*}
+        path=${path:-/}
+    done
+}
+
+runner_path=${BASH_SOURCE[0]}
+[[ "$runner_path" == /* ]] || runner_path=$PWD/$runner_path
+runner_directory=$(cd -- "${runner_path%/*}" && pwd -P)
+project_library="$runner_directory/project.sh"
+if ! project_library_is_trusted "$runner_path" "$project_library"; then
+    printf '[ERROR] The release has invalid or unsafe project metadata.\n' >&2
+    exit 1
+fi
 # shellcheck source=scripts/project.sh
-source "${BASH_SOURCE[0]%/*}/project.sh"
+source "$project_library"
+
+if [[ $# == 1 && "$1" == --check-platform ]]; then
+    hei_check_platform
+    exit
+fi
 
 usage() {
     printf 'Usage: run-stage.sh OPERATION VERBOSE ROOT --plan NAME,... [--completed NAME,...] [--disabled NAME,...] [--run NAME -- COMMAND... ]...\n' >&2
@@ -41,6 +83,13 @@ while (($#)); do
         *) usage ;;
     esac
 done
+
+if [[ "$lifecycle" == true || "$operation" == bootstrap || "$operation" == deploy ||
+    ( "$continuation" == true && "$log_override" == /var/log/home-pi-infra/* ) ]]; then
+    fail() { printf '[ERROR] %s\n' "$1" >&2; exit 1; }
+    hei_check_platform
+fi
+
 # The tagged legacy installer acquires FD 9 and delegates the final stages
 # to this verified target release. Keep old physical paths for its rollback
 # and for the absolute paths recorded in existing Python environments.
@@ -107,10 +156,7 @@ fi
 if [[ "$lifecycle" == true ]]; then
     [[ "$EUID" == 0 ]] || { printf '[ERROR] This operation requires root privileges.\n' >&2; exit 1; }
     release_root=$(cd -- "$project_root/.." && pwd -P)
-    # shellcheck source=install.sh
-    source "${BASH_SOURCE[0]%/*}/../install.sh"
     lock_stage=""
-    fail() { printf '[ERROR] %s\n' "$1" >&2; exit 1; }
     trap '[[ -z "$lock_stage" ]] || rm -f -- "$lock_stage"' EXIT
     lock_path=/run/lock/$PROJECT_SLUG-install.lock
     if [[ -L /opt/home-pi-infra/current || -e /opt/home-pi-infra/current ]]; then
@@ -119,7 +165,7 @@ if [[ "$lifecycle" == true ]]; then
     acquire_lifecycle_lock "$lock_path"
     recovery_root=$PROJECT_INSTALL_ROOT
     [[ "$lock_path" != /run/lock/home-pi-infra-install.lock ]] || recovery_root=/opt/home-pi-infra
-    recover_pending_activation "$recovery_root" "${BASH_SOURCE[0]%/*}/hei-activation.py"
+    recover_pending_activation "$recovery_root"
     [[ "$PROJECT_CURRENT_LINK" -ef "$release_root" ]] || fail "The active release changed. Retry this operation."
     if [[ ! -x "$release_root/.venv/bin/ansible-playbook" ]]; then
         fail "The installed Ansible environment is missing. Recover the active release before applying changes."
@@ -259,7 +305,11 @@ if [[ "$continuation" != true ]]; then
     printf '%s | %s\n' "$PROJECT_NAME" "$operation_label"
     for version_file in "$project_root/VERSION" "$project_root/../VERSION"; do
         if [[ -r "$version_file" ]]; then
-            IFS= read -r active_version < "$version_file"
+            deployment_root=$(cd -- "${version_file%/*}" && pwd -P)
+            if ! active_version=$(hei_deployment_identity "$deployment_root"); then
+                printf '[ERROR] The release has invalid or unsafe deployment metadata.\n' >&2
+                exit 1
+            fi
             printf 'Release: v%s\n' "$active_version"
             break
         fi

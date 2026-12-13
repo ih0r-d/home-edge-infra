@@ -146,7 +146,7 @@ Differences between current and target behavior must be documented rather than s
 
 ## Product roadmap
 
-The [English roadmap](ROADMAP.md) and [Ukrainian roadmap](ROADMAP.uk.md) describe releases through v1.0.0. Ubuntu Server, Debian and Raspberry Pi OS Lite 64-bit on ARM64 and AMD64 are future v0.2.0 targets. Exact supported distribution releases will be selected during v0.2.0 planning.
+The [English roadmap](ROADMAP.md) and [Ukrainian roadmap](ROADMAP.uk.md) describe releases through v1.0.0. See the [approved v0.2.0 platform matrix](ROADMAP.md#v020-platform-matrix) for target combinations and the current verified baseline.
 
 ## Release identity
 

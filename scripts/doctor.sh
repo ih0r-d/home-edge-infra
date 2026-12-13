@@ -44,8 +44,12 @@ if [[ -L "$PROJECT_CURRENT_LINK" ]]; then
     release_parent=$(readlink -f -- "$PROJECT_RELEASES_ROOT" 2>/dev/null || true)
     if [[ -n "$active_root" && -n "$release_parent" && "$active_root" == "$release_parent/"* && -d "$active_root" \
         && -f "$active_root/VERSION" && ! -L "$active_root/VERSION" ]]; then
-        release_root=$active_root
-        printf '[OK] Active release: %s\n' "$(cat "$active_root/VERSION")"
+        if active_identity=$(hei_deployment_identity "$active_root"); then
+            release_root=$active_root
+            printf '[OK] Active release: %s\n' "$active_identity"
+        else
+            fail "the active release has invalid or unsafe deployment metadata"
+        fi
     else
         fail "active release pointer is invalid"
     fi

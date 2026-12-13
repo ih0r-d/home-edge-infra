@@ -17,7 +17,21 @@ curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-edge-infra/v0.1.7/insta
   | sudo /bin/bash -p -s -- --version 0.1.7 --config "$HOME/config.yaml"
 ```
 
-The installer checks Ubuntu 24.04 ARM64, verifies the release archive against `SHA256SUMS`, prepares dependencies and runs the existing Ansible bootstrap and readiness playbooks. A successful message appears only after readiness passes and `/opt/home-edge-infra/current` is switched to the installed release.
+The installer in v0.1.7 checks Ubuntu 24.04 ARM64, verifies the release archive against `SHA256SUMS`, prepares dependencies and runs the existing Ansible bootstrap and readiness playbooks. A successful message appears only after readiness passes and `/opt/home-edge-infra/current` is switched to the installed release.
+
+The v0.2.0 platform check recognizes the seven combinations in the [approved matrix](ROADMAP.md#v020-platform-matrix). It reads the OS ID and release from `/etc/os-release` and requires the kernel architecture from `uname -m` to match the package architecture from `dpkg --print-architecture`. Official Raspberry Pi OS Lite 64-bit images use Debian release metadata and record the Lite build stage (`stage2`) in `/etc/rpi-issue`. [Raspberry Pi image build stages](https://github.com/RPi-Distro/pi-gen/blob/arm64/README.md#stage-anatomy)
+
+Provisioning is enabled only on Ubuntu 24.04 ARM64. The installer rejects other target combinations, excluded platforms and conflicting metadata before taking a lifecycle lock or preparing the host. Ansible runs the same check before validating the host configuration or running roles.
+
+The installer uses the system's `dpkg` and `uname` to check the platform and requires `flock` to take the lifecycle lock before running APT.
+
+On Ubuntu 24.04 ARM64, the installer uses the host's configured APT sources and keeps APT's signature verification. If a base package is missing, it refreshes package indexes and installs `ca-certificates`, `curl`, `python3`, `python3-venv` and `util-linux` without running a system upgrade. The other targets use the same APT package names. Their upstream sources are Ubuntu's archive for the corresponding release and architecture, Debian's Trixie archive, or Debian's archive and Raspberry Pi's own archive on Raspberry Pi OS. These targets are covered by platform detection fixtures, and dependency installation on them is pending. [Ubuntu package archive](https://documentation.ubuntu.com/project/how-ubuntu-is-made/concepts/package-archive/) · [Debian APT authentication](https://manpages.debian.org/trixie/apt/apt-secure.8.en.html) · [Raspberry Pi software sources](https://www.raspberrypi.com/documentation/computers/software-sources.html)
+
+The installer pins uv to `0.11.6` and Just to `1.59.0`. The official uv installer selects a compatible build for the host, and the HEI installer passes the validated architecture to the official Just installer. The release uses `uv.lock` and the pinned Ansible collection versions in `ansible/requirements.yaml`. [uv release](https://github.com/astral-sh/uv/releases/tag/0.11.6) · [Just release](https://github.com/casey/just/releases/tag/1.59.0)
+
+The Docker role uses the verified package architecture and Docker's signed `stable` APT source. The approved mappings are Ubuntu `noble` or `resolute` for Ubuntu 24.04 or 26.04, and Debian `trixie` for Debian 13 and Raspberry Pi OS Lite 64-bit. All seven target combinations use `docker-ce`, `docker-ce-cli`, `containerd.io`, `docker-buildx-plugin` and `docker-compose-plugin`. HEI currently provisions Ubuntu 24.04 ARM64 only. [Ubuntu](https://docs.docker.com/engine/install/ubuntu/) · [Debian](https://docs.docker.com/engine/install/debian/) · [Raspberry Pi OS](https://docs.docker.com/engine/install/raspberry-pi-os/)
+
+If APT would have to remove an installed package such as `docker.io`, `containerd` or `runc`, Docker provisioning stops for operator review. The role uses `/srv/docker` and `/srv/containerd` on the configured SSD. Treat any existing runtime data under `/var/lib/docker` or `/var/lib/containerd` as a separate manual migration before provisioning.
 
 To enroll a new Tailscale node automatically, provide a protected file containing a reusable or ephemeral Tailscale auth key:
 
@@ -31,6 +45,44 @@ curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-edge-infra/v0.1.7/insta
 The key is never stored in Git or printed by the installer. It is staged temporarily under `/run` and removed when installation exits. Without the optional file, enroll Tailscale later with `sudo hei login tailscale`.
 
 Open an SSH session on the Pi before running installation commands. Use `lsblk -f` and `sudo blkid` on the Pi to confirm the SSD partition and its UUID. The default hostname on a new installation is `home-edge`. To choose a hostname deliberately, set `system_hostname` in the host configuration and run `sudo hei apply all`. Plan to reconnect via the new hostname or the reserved LAN address.
+
+## Install a local snapshot
+
+Build from a committed revision that includes snapshot support. The checkout must have clean tracked files and index and complete Git history. Untracked files are excluded. The optional second argument to `snapshot-build` selects a different committed revision. The build keeps `VERSION`, `pyproject.toml` and `uv.lock` as recorded in that revision and writes a commit-derived deployment ID.
+
+The build directory contains the archive, its checksum manifest and the same `install.sh` bytes included in the archive. Record the checksums and transfer the directory over SSH.
+
+The installer and modules are tracked directly. Packaging checks them against the selected commit. The new standalone script installs archives that include its modules. Install a historical release with the installer from its tag and a historical #39 snapshot with the installer shipped with that snapshot. To upgrade an installed v0.1.7, use its `hei update` command. Dependency preparation may still need network access.
+
+```bash
+build_dir=$(just snapshot-build 0.2.0) \
+  && shasum -a 256 "$build_dir/install.sh" "$build_dir/SHA256SUMS" \
+  && scp -r "$build_dir" admin@host:
+```
+
+Keep the two SHA-256 digests from the trusted build separately from the transferred files. On the target, set `id` to the name of the transferred directory. Copy the files into a root-owned directory with no symlinks or group or world write permissions anywhere on its path.
+
+```bash
+sudo install -d -m 0700 "/root/hei-artifacts/$id"
+sudo install -m 0600 "$HOME/$id/install.sh" "$HOME/$id/SHA256SUMS" \
+  "$HOME/$id/home-edge-infra-$id.tar.gz" "/root/hei-artifacts/$id/"
+```
+
+Set `installer_sha256` and `manifest_sha256` to the respective digests from the trusted build. Verify the protected copies before running the installer.
+
+```bash
+artifact_dir="/root/hei-artifacts/$id"
+printf '%s  %s\n' "${installer_sha256:?}" "$artifact_dir/install.sh" \
+  "${manifest_sha256:?}" "$artifact_dir/SHA256SUMS" \
+  | sudo sha256sum --check --strict \
+  && sudo sh -c 'cd "$1" && sha256sum --check --strict SHA256SUMS' sh "$artifact_dir" \
+  && sudo /bin/bash -p "$artifact_dir/install.sh" \
+    --version "$id" --release-dir "$artifact_dir" --config "$HOME/config.yaml"
+hei --version
+hei version
+```
+
+For an existing installation, use `/etc/home-edge-infra/config.yaml` for `--config`. `--release-dir` also accepts canonical stable release assets that include installer modules, using the published manifest for that release. Use the matching installer for historical stable releases. The manifest checks integrity. Trust in the artifact and installer comes from the build and transfer. Dependency preparation may still need network access. See [snapshot transitions and recovery](recovery.md#snapshot-transitions-and-recovery) before updating or cleaning up.
 
 ## Operate the installed host
 

@@ -1,0 +1,157 @@
+---
+- name: Check the HEI PackageKit drop-in path
+  ansible.builtin.stat:
+    path: "{{ cockpit_packagekit_drop_in }}"
+  register: cockpit_packagekit_drop_in_stat
+
+- name: Read existing regular PackageKit drop-in
+  ansible.builtin.slurp:
+    src: "{{ cockpit_packagekit_drop_in }}"
+  register: cockpit_packagekit_drop_in_file
+  when: cockpit_packagekit_drop_in_stat.stat.isreg | default(false)
+
+- name: Identify the HEI-managed drop-in
+  ansible.builtin.set_fact:
+    cockpit_packagekit_owned: >-
+      {{ (cockpit_packagekit_drop_in_file.content | default('') | b64decode)
+         .splitlines() | first | default('') == '# Managed by HEI for PackageKit connectivity' }}
+    cockpit_packagekit_noble_arm64: >-
+      {{ ansible_facts.distribution == 'Ubuntu'
+         and ansible_facts.distribution_version == '24.04'
+         and ansible_facts.architecture == 'aarch64' }}
+
+- name: Read the installed Noble PackageKit version
+  ansible.builtin.command:
+    argv:
+      - dpkg-query
+      - --show
+      - '--showformat=${Version}'
+      - packagekit
+    expand_argument_vars: false
+  register: cockpit_packagekit_version
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when:
+    - cockpit_packagekit_noble_arm64
+    - cockpit_packagekit_owned or cockpit_networkmanager_state.stdout == 'u 20'
+
+- name: Check whether NetworkManager is running
+  ansible.builtin.command:
+    argv: [systemctl, show, --property=ActiveState, --value, NetworkManager.service]
+  register: cockpit_networkmanager_service
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when:
+    - cockpit_packagekit_owned
+    - cockpit_networkmanager_state.rc != 0
+
+- name: Inspect the PackageKit unit on potentially affected hosts
+  when:
+    - cockpit_packagekit_noble_arm64
+    - cockpit_packagekit_version.stdout | default('') is match('^1[.]2[.]8-')
+    - cockpit_packagekit_owned or cockpit_networkmanager_state.stdout == 'u 20'
+  block:
+    - name: Read networkd link and route ownership
+      ansible.builtin.command:
+        argv: [networkctl, list, --json=short]
+      register: cockpit_networkd_links
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: cockpit_networkmanager_state.stdout == 'u 20'
+
+    - name: Read the effective PackageKit unit paths
+      ansible.builtin.command:
+        argv: [systemctl, show, --property=FragmentPath, --property=DropInPaths, packagekit.service]
+      register: cockpit_packagekit_unit
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Read the vendor PackageKit unit when no other drop-ins are present
+      ansible.builtin.slurp:
+        src: /usr/lib/systemd/system/packagekit.service
+      register: cockpit_packagekit_vendor
+      when:
+        - cockpit_packagekit_unit.rc == 0
+        - "'FragmentPath=/usr/lib/systemd/system/packagekit.service' in cockpit_packagekit_unit.stdout_lines"
+        - >-
+          'DropInPaths=' in cockpit_packagekit_unit.stdout_lines
+          or ('DropInPaths=' ~ cockpit_packagekit_drop_in) in cockpit_packagekit_unit.stdout_lines
+
+    - name: Collect the vendor launch command and networkd default routes
+      ansible.builtin.set_fact:
+        cockpit_packagekit_vendor_exec: >-
+          {{ (cockpit_packagekit_vendor.content | default('') | b64decode)
+             | regex_findall('(?m)^ExecStart=(.*)$') }}
+        cockpit_packagekit_networkd_routes: >-
+          {{ ((cockpit_networkd_links.stdout | default('') | default('{}', true) | from_json).Interfaces | default([]))
+             | selectattr('AdministrativeState', 'equalto', 'configured')
+             | map(attribute='Routes', default=[]) | flatten
+             | selectattr('Table', 'equalto', 254)
+             | selectattr('DestinationPrefixLength', 'equalto', 0)
+             | selectattr('TypeString', 'equalto', 'unicast')
+             | rejectattr('ConfigSource', 'equalto', 'foreign') | list }}
+      when: cockpit_networkd_links.rc | default(0) == 0
+
+    - name: Confirm PackageKit reports offline before the first override
+      ansible.builtin.command:
+        argv:
+          - busctl
+          - get-property
+          - org.freedesktop.PackageKit
+          - /org/freedesktop/PackageKit
+          - org.freedesktop.PackageKit
+          - NetworkState
+      register: cockpit_packagekit_state
+      changed_when: false
+      failed_when: false
+      when:
+        - not cockpit_packagekit_drop_in_stat.stat.exists
+        - cockpit_packagekit_vendor_exec | default([]) | length == 1
+        - cockpit_packagekit_networkd_routes | default([]) | length > 0
+        - cockpit_networkmanager_state.stdout == 'u 20'
+
+    - name: Configure netlink for confirmed PackageKit false-offline hosts
+      when:
+        - cockpit_networkmanager_state.stdout == 'u 20'
+        - cockpit_packagekit_networkd_routes | default([]) | length > 0
+        - cockpit_packagekit_owned or cockpit_packagekit_state.stdout | default('') == 'u 1'
+        - cockpit_packagekit_vendor_exec | default([]) | length == 1
+        - cockpit_packagekit_vendor_exec[0] is match('^/usr/libexec/packagekitd(\\s|$)')
+        - not cockpit_packagekit_vendor_exec[0].endswith('\\')
+      block:
+        - name: Create the PackageKit drop-in directory
+          ansible.builtin.file:
+            path: "{{ cockpit_packagekit_drop_in | dirname }}"
+            state: directory
+            owner: root
+            group: root
+            mode: "0755"
+          when: not ansible_check_mode
+
+        - name: Install the HEI PackageKit drop-in
+          ansible.builtin.template:
+            src: packagekit-netlink.conf.j2
+            dest: "{{ cockpit_packagekit_drop_in }}"
+            owner: root
+            group: root
+            mode: "0644"
+          notify: Reload PackageKit unit definition
+
+- name: Remove the HEI drop-in when PackageKit no longer needs it
+  ansible.builtin.file:
+    path: "{{ cockpit_packagekit_drop_in }}"
+    state: absent
+  notify: Reload PackageKit unit definition
+  when:
+    - cockpit_packagekit_owned
+    - >-
+      not cockpit_packagekit_noble_arm64
+      or (cockpit_packagekit_version.rc | default(1) == 0
+          and cockpit_packagekit_version.stdout is not match('^1[.]2[.]8-'))
+      or cockpit_networkmanager_state.stdout in ['u 60', 'u 70']
+      or (cockpit_networkmanager_service.rc | default(1) == 0
+          and cockpit_networkmanager_service.stdout in ['inactive', 'failed'])

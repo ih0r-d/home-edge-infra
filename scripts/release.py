@@ -16,6 +16,8 @@ VERSION_PATTERN = re.compile(
     r"(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"
     r"(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"
 )
+CORE_VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+SNAPSHOT_NAMESPACE = re.compile(r"-snapshot(?:[.+]|$)")
 
 
 def validate_identity(project: dict) -> None:
@@ -54,13 +56,11 @@ def validate_identity(project: dict) -> None:
             raise ValueError(f"{filename}: project identity does not match scripts/project.sh")
 
 
-def validate_release(tag: str) -> str:
-    """Validate SemVer and consistency across VERSION, pyproject, lock and tag."""
-
-    version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+def validate_package_version(read):
+    version = read("VERSION").strip()
     match = VERSION_PATTERN.fullmatch(version)
-    if match is None or tag != f"v{version}":
-        raise ValueError("Git tag must be v<SemVer> and match VERSION")
+    if match is None:
+        raise ValueError("VERSION must contain a SemVer version")
     prerelease = match.group(4)
     if prerelease and any(
         item.isdigit() and len(item) > 1 and item.startswith("0")
@@ -68,13 +68,24 @@ def validate_release(tag: str) -> str:
     ):
         raise ValueError("numeric SemVer prerelease identifiers cannot have leading zeroes")
 
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
-    validate_identity(project["project"])
-    package_name = project["project"]["name"]
+    project = tomllib.loads(read("pyproject.toml"))["project"]
+    lock = tomllib.loads(read("uv.lock"))
+    package_name = project["name"]
     lock_entries = [item for item in lock["package"] if item["name"] == package_name]
-    if project["project"]["version"] != version or len(lock_entries) != 1 or lock_entries[0]["version"] != version:
+    if project["version"] != version or len(lock_entries) != 1 or lock_entries[0]["version"] != version:
         raise ValueError("VERSION, pyproject.toml, and uv.lock must have the same release version")
+    return version, project
+
+
+def validate_release(tag: str) -> str:
+    """Validate SemVer and consistency across VERSION, pyproject, lock and tag."""
+
+    version, project = validate_package_version(
+        lambda name: (ROOT / name).read_text(encoding="utf-8")
+    )
+    if tag != f"v{version}" or SNAPSHOT_NAMESPACE.match(version[CORE_VERSION.match(version).end():]):
+        raise ValueError("Git tag must be v<SemVer>, match VERSION, and use the release namespace")
+    validate_identity(project)
     return version
 
 

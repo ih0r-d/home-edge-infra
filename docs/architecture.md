@@ -70,6 +70,19 @@ single component using native Ansible role tags. Missing prerequisites stop the 
 | Backup | SSD, Restic and repository settings. An enabled timer requires a protected password file. Verify timer state after handlers. |
 | Security | OpenSSH, UFW and automatic updates. Retain SSH configuration validation, the handler, and the service check. |
 
+On Ubuntu 24.04 ARM64, a running NetworkManager can report an offline state while
+systemd-networkd provides the default route. If PackageKit 1.2.8 reports offline in
+this configuration, Cockpit reconciliation configures the PackageKit daemon to
+read kernel routes through GLib's netlink monitor. An existing PackageKit process
+finishes its transactions and picks up the change on its next D-Bus activation.
+The Cockpit networking plugin is installed on demand when NetworkManager has a
+connection. Reconciliation keeps packages that are already installed.
+
+To verify Software Updates, compare PackageKit's D-Bus `NetworkState` and
+`pkcon refresh force` on an online host, after loss of the default route, and
+after recovery. A default route indicates network availability to PackageKit.
+APT still reports repository errors when a remote endpoint is unreachable.
+
 Targeted Cockpit, Samba and Tailscale verify an active UFW before making changes when the configuration calls for
 a managed firewall. If UFW is unavailable, apply `sudo hei apply security` and retry. Service rules reconcile after
 readiness. Removals require exact SEC-03 rule tuples owned by the Home Pi Infra or Home Edge Infra marker.
@@ -86,6 +99,14 @@ The legacy `sudo hei deploy` runs the full read-only readiness check. See
 
 The physical `current` symlink selects the release. An explicitly selected target reconciles infrastructure with its own Ansible tasks. A verified upgrade or rollback checks readiness before installing the operator interface and replacing `current`. One private activation record recovers the launcher, completion and Just if activation is interrupted. Rollback eligibility is separate from upgrade support. [Recovery](recovery.md) describes the supported transitions and the boundary between activation recovery and host restoration.
 
+### Installer sources and release packaging
+
+`install.sh` is the standalone bootstrap for a piped or local installation. It uses a restricted environment and a private extraction directory. It checks the manifest and archive before loading a release’s installer modules. Published archives include the modules under `installer/`.
+
+When a modular release is active, its installer owns the transition policy. It takes the lifecycle lock, checks the active release again, and invokes the target’s Ansible stages. Recovery can use the installed release or the private activation record without fetching an archive. The standalone script’s download identity is checked against `scripts/project.sh` during release validation. Snapshot builds package the exact committed installer and check the bundled modules against the selected revision.
+
+Snapshot builds read the installer and modules from the same isolated Git object store used for ancestry and archiving. Earlier snapshot-capable revisions supply their committed standalone installer.
+
 ### Security defaults
 
 SSH listens on port 22 by default, permits public-key authentication, disables password and keyboard-interactive authentication, denies root login and empty passwords, and disables X11 forwarding. UFW defaults to deny incoming and allow outgoing traffic while retaining managed SSH and Tailscale access. Docker defaults published ports to loopback on the default bridge and newly created user-defined bridge networks; explicit host IP bindings in independent Compose projects remain available. Tailscale does not accept tailnet DNS or subnet routes during automatic enrollment. Samba, Cockpit and Restic remain optional; enable only the services you intend to expose or use.
@@ -96,7 +117,7 @@ Set `docker_authorized_users` in the host configuration to add existing users to
 
 ### Validation scope
 
-`just validate` runs Ansible syntax checks, active YAML lint, offline Ansible lint using installed collections, and configuration validation. Install the project tools and collections with `just dependencies` before validation. `just lint-yaml` applies `.yamllint.yaml` in strict mode to `ansible/`, `config/`, `tests/fixtures/`, `.github/`, `.ansible-lint`, `.yamllint.yaml` and `.sops.yaml`. Add new active YAML directories to this explicit list when introducing them.
+`just validate` runs regression tests, Ansible syntax checks, active YAML lint, offline Ansible lint using installed collections, and configuration validation. Install the project tools and collections with `just dependencies` before validation. `just lint-yaml` applies `.yamllint.yaml` in strict mode to `ansible/`, `config/`, `tests/fixtures/`, `.github/`, `.ansible-lint`, `.yamllint.yaml` and `.sops.yaml`. Add new active YAML directories to this explicit list when introducing them.
 
 `just lint-audit-yaml` applies the same rules separately to `docs/audit/` and returns the linter's exit code. The archived inventories have existing indentation errors and line-length warnings. Those diagnostics belong to this separate check.
 

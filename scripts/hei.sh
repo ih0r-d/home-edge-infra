@@ -65,7 +65,8 @@ if ! hei_trusted_path "$release/scripts/project.sh" file ||
     printf '[ERROR] Release command metadata must be physical files.\n' >&2
     exit 1
 fi
-if [[ ! -r "$release/scripts/hei-cli.sh" ]]; then
+snapshot_namespace='^[0-9]+\.[0-9]+\.[0-9]+-snapshot([.+]|$)'
+if [[ ! -r "$release/scripts/hei-cli.sh" && ! "${release##*/}" =~ $snapshot_namespace ]]; then
     case "${1:-}" in
         --version|version) [[ $# == 1 ]] || exit 2; cat -- "$release/VERSION"; exit ;;
         --help|-h|--list)
@@ -79,6 +80,14 @@ if [[ ! -r "$release/scripts/hei-cli.sh" ]]; then
 fi
 # shellcheck source=scripts/project.sh
 source "$release/scripts/project.sh"
+# A compatible older release can still be selected during migration recovery.
+if [[ "${release##*/}" =~ $snapshot_namespace ]] || declare -F hei_deployment_details >/dev/null; then
+    if [[ ! -r "$release/scripts/hei-cli.sh" ]] || ! declare -F hei_deployment_details >/dev/null ||
+        ! hei_trusted_path "$release/install.sh" file || ! deployment=$(hei_deployment_details "$release"); then
+        printf '[ERROR] The active release has invalid or unsafe deployment metadata.\n' >&2
+        exit 1
+    fi
+fi
 # shellcheck source=scripts/hei-cli.sh
 source "$release/scripts/hei-cli.sh"
 hei_dispatch "$release" "$releases" "$@"

@@ -328,7 +328,7 @@ class GlobalJustLauncherTests(unittest.TestCase):
     def test_global_recipes_are_declared_and_installer_orders_activation_last(self) -> None:
         justfile = (ROOT / "just/infrastructure.just").read_text()
         wrapper = WRAPPER.read_text()
-        installer = (ROOT / "install.sh").read_text()
+        installer = (ROOT / "installer/main.sh").read_text()
         updater = (ROOT / "scripts/update.sh").read_text()
         for recipe in ("bootstrap", "deploy"):
             self.assertRegex(justfile, rf"(?m)^{recipe} verbose=\"false\":")
