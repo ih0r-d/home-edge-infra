@@ -1,10 +1,33 @@
 ---
+- name: Check the cached package index for the selected Docker source
+  ansible.builtin.command:
+    argv:
+      - apt-get
+      - indextargets
+      - -o
+      - "Dir::Etc::sourcelist={{ docker_repository.dest }}"
+      - -o
+      - Dir::Etc::sourceparts=-
+      - --format
+      - $(FILENAME)
+      - "Identifier: Packages"
+      - "Release: {{ docker_repository_suite }}"
+      - "Component: {{ docker_repository_channel }}"
+      - "Architecture: {{ docker_repository_architecture }}"
+    expand_argument_vars: false
+  register: docker_repository_index
+  changed_when: false
+  check_mode: false
+  when: not docker_repository.changed
+
 - name: Install Docker Engine and runtime packages
   ansible.builtin.apt:
     name: "{{ docker_packages }}"
     state: present
     update_cache: true
     cache_valid_time: >-
-      {{ 0 if docker_repository.changed
+      {{ 0 if docker_repository.changed or not (docker_repository_index.stdout | default('') | trim)
          else docker_apt_cache_valid_time }}
+    fail_on_autoremove: true
+    force_apt_get: true
     policy_rc_d: 101

@@ -12,14 +12,20 @@
 
 - name: Create runtime storage directories
   ansible.builtin.file:
-    path: "{{ item }}"
+    path: "{{ item.path }}"
     state: directory
+    follow: false
+    recurse: false
     owner: root
     group: root
-    mode: "0755"
+    mode: "{{ item.mode }}"
   loop:
-    - "{{ docker_data_root }}"
-    - "{{ containerd_data_root }}"
+    - path: "{{ docker_data_root }}"
+      mode: "0711"
+    - path: "{{ containerd_data_root }}"
+      mode: "0700"
+  loop_control:
+    label: "{{ item.path }}"
 
 - name: Configure Docker daemon
   ansible.builtin.template:

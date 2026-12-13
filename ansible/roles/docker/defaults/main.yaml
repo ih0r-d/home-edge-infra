@@ -1,5 +1,6 @@
 ---
 docker_repository_url: "{{ docker_platform_repository_url }}"
+docker_repository_suite: "{{ docker_platform_repository_suite | default(ansible_facts['distribution_release']) }}"
 docker_repository_channel: stable
 docker_repository_architecture: "{{ docker_platform_repository_architecture }}"
 

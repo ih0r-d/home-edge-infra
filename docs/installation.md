@@ -29,7 +29,9 @@ On Ubuntu 24.04 ARM64, the installer uses the host's configured APT sources and 
 
 The installer pins uv to `0.11.6` and Just to `1.59.0`. The official uv installer selects a compatible build for the host, and the HEI installer passes the validated architecture to the official Just installer. The release uses `uv.lock` and the pinned Ansible collection versions in `ansible/requirements.yaml`. [uv release](https://github.com/astral-sh/uv/releases/tag/0.11.6) · [Just release](https://github.com/casey/just/releases/tag/1.59.0)
 
-The bootstrap playbook supplies the Ubuntu repository settings and Docker package architecture to the shared Docker and Tailscale roles. Workload storage is still identified by the configured filesystem UUID.
+The Docker role uses the verified package architecture and Docker's signed `stable` APT source. The approved mappings are Ubuntu `noble` or `resolute` for Ubuntu 24.04 or 26.04, and Debian `trixie` for Debian 13 and Raspberry Pi OS Lite 64-bit. All seven target combinations use `docker-ce`, `docker-ce-cli`, `containerd.io`, `docker-buildx-plugin` and `docker-compose-plugin`. HEI currently provisions Ubuntu 24.04 ARM64 only. [Ubuntu](https://docs.docker.com/engine/install/ubuntu/) · [Debian](https://docs.docker.com/engine/install/debian/) · [Raspberry Pi OS](https://docs.docker.com/engine/install/raspberry-pi-os/)
+
+If APT would have to remove an installed package such as `docker.io`, `containerd` or `runc`, Docker provisioning stops for operator review. The role uses `/srv/docker` and `/srv/containerd` on the configured SSD. Treat any existing runtime data under `/var/lib/docker` or `/var/lib/containerd` as a separate manual migration before provisioning.
 
 To enroll a new Tailscale node automatically, provide a protected file containing a reusable or ephemeral Tailscale auth key:
 

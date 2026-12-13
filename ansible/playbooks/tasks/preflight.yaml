@@ -7,6 +7,7 @@
       - "{{ playbook_dir }}/../../scripts/run-stage.sh"
       - --check-platform
     expand_argument_vars: false
+  register: hei_platform_check
   changed_when: false
   check_mode: false
   become: false

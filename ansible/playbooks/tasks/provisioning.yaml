@@ -70,8 +70,16 @@
       ansible.builtin.import_role:
         name: docker
       vars:
-        docker_platform_repository_url: https://download.docker.com/linux/ubuntu
-        docker_platform_repository_architecture: arm64
+        docker_platform_identity: "{{ hei_platform_check.stdout | replace('[OK] Detected platform ', '') | split }}"
+        docker_platform_repositories:
+          ubuntu 24.04: [ubuntu, noble]
+          ubuntu 26.04: [ubuntu, resolute]
+          debian 13: [debian, trixie]
+          raspberry-pi-os 13: [debian, trixie]
+        docker_platform_repository: "{{ docker_platform_repositories[docker_platform_identity[:2] | join(' ')] }}"
+        docker_platform_repository_url: "https://download.docker.com/linux/{{ docker_platform_repository[0] }}"
+        docker_platform_repository_suite: "{{ docker_platform_repository[1] }}"
+        docker_platform_repository_architecture: "{{ docker_platform_identity[2] }}"
 
 - name: Reconcile Tailscale
   tags:

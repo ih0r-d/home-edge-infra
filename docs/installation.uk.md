@@ -29,7 +29,9 @@ curl -fsSL https://raw.githubusercontent.com/ih0r-d/home-edge-infra/v0.1.7/insta
 
 Інсталятор фіксує версії uv `0.11.6` і Just `1.59.0`. Офіційний інсталятор uv вибирає сумісну збірку для хоста, а інсталятор HEI передає перевірену архітектуру офіційному інсталятору Just. Реліз використовує `uv.lock` і зафіксовані версії колекцій Ansible з `ansible/requirements.yaml`. [Реліз uv](https://github.com/astral-sh/uv/releases/tag/0.11.6) · [Реліз Just](https://github.com/casey/just/releases/tag/1.59.0)
 
-Playbook початкового налаштування передає спільним ролям Docker і Tailscale параметри репозиторіїв Ubuntu, а ролі Docker — також архітектуру пакетів. Сховище робочих даних і далі визначається за UUID файлової системи, заданим у конфігурації.
+Роль Docker використовує перевірену архітектуру пакетів і підписане джерело Docker APT у каналі `stable`. Для Ubuntu 24.04 і 26.04 використовується репозиторій Ubuntu з випусками `noble` і `resolute` відповідно, а для Debian 13 і Raspberry Pi OS Lite 64-bit — репозиторій Debian із випуском `trixie`. Усі сім цільових комбінацій використовують `docker-ce`, `docker-ce-cli`, `containerd.io`, `docker-buildx-plugin` і `docker-compose-plugin`. HEI наразі провізіонує лише Ubuntu 24.04 ARM64. [Ubuntu](https://docs.docker.com/engine/install/ubuntu/) · [Debian](https://docs.docker.com/engine/install/debian/) · [Raspberry Pi OS](https://docs.docker.com/engine/install/raspberry-pi-os/)
+
+Якщо APT потребує видалення встановленого пакета, наприклад `docker.io`, `containerd` або `runc`, провізіонування Docker зупиняється для перевірки оператором. Роль використовує `/srv/docker` і `/srv/containerd` на налаштованому SSD. Наявні дані в `/var/lib/docker` або `/var/lib/containerd` потрібно перенести вручну в окремій процедурі перед провізіонуванням.
 
 Щоб автоматично зареєструвати новий вузол Tailscale, передайте захищений файл із ключем автентифікації Tailscale:
 
