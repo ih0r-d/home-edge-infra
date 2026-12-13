@@ -113,6 +113,8 @@
 
 v0.2.0 requires automatic platform detection and hardware-independent infrastructure. See the [approved platform matrix](#v020-platform-matrix).
 
+The [approved storage architecture](storage-architecture.md) defines the layouts and validation contract for implementation in #18.
+
 v0.1.6 retains the Raspberry Pi 5 and Ubuntu Server 24.04 LTS ARM64 baseline. See the [hardware checklist](acceptance.md) for confirmed and pending acceptance.
 
 v0.1.7 preserves the upgrade path v0.1.5 → v0.1.6 → v0.1.7. Release rollback requires a verified source and target pair. No historical target is eligible from v0.1.7. Automated validation, full-system Ubuntu VM acceptance and physical Pi acceptance are tracked separately in [acceptance](acceptance.md).
